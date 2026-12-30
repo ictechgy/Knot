@@ -369,17 +369,25 @@ final class SessionModel: ObservableObject {
                     self.recordRecovery(.registrationSaved)
                     self.updateStreamingStatus()
                 } catch {
-                    var revoked: Bool? = nil
-                    if remoteRegistered, let client = try? makeTrustedClient(device, viewerLabel) {
-                        revoked = (try? await client.connect(revoke: true)) != nil
+                    if let self, self.identity == run, !Task.isCancelled {
+                        self.registrationNeedsRetry = true
+                        if stage != .remoteRegister { self.noteDeviceStorageFailure(error) }
+                        let message = NativeRecoveryPolicy.registrationFailureMessage(stage: stage, error: error)
+                        self.savedDeviceStorageMessage = message; self.status = message
+                        self.registrationTask = nil; self.recordRecovery(.registrationFailed)
                     }
-                    guard let self, self.identity == run, !Task.isCancelled else { return }
-                    self.registrationNeedsRetry = true
-                    if stage != .remoteRegister { self.noteDeviceStorageFailure(error) }
-                    let message = NativeRecoveryPolicy.registrationFailureMessage(
-                        stage: stage, error: error, compensationRevoked: revoked)
-                    self.savedDeviceStorageMessage = message; self.status = message
-                    self.registrationTask = nil; self.recordRecovery(.registrationFailed)
+                    // Only compensate when local persistence itself failed (never on readback
+                    // failure where the credential was already saved and awaits foreground ACL).
+                    if remoteRegistered && stage == .localWrite {
+                        Task { [weak self, makeTrustedClient, viewerLabel] in
+                            guard let client = try? makeTrustedClient(device, viewerLabel),
+                                  (try? await client.connect(revoke: true)) != nil else { return }
+                            guard let self, self.identity == run, self.registrationNeedsRetry else { return }
+                            let updated = NativeRecoveryPolicy.registrationFailureMessage(
+                                stage: .localWrite, error: error, compensationRevoked: true)
+                            self.savedDeviceStorageMessage = updated; self.status = updated
+                        }
+                    }
                 }
             }
         } catch {
@@ -794,19 +802,6 @@ final class SessionModel: ObservableObject {
             self.presentationFailed()
         }
     }
-    private static func message(_ code: String) -> String {
-        switch code {
-        case "auth", "expired": "Invitation was rejected or expired. Create a new invitation."
-        case "declined": "The host declined the request. Create a new invitation to try again."
-        case "busy": "The host is already handling another request."
-        case "capture": "Host capture is unavailable. Check its logged-in SDR primary display."
-        case "encoder": "The host hardware H.264 encoder could not start."
-        case "input": "The host stopped accepting input. Create a new invitation."
-        case "protocol": "호스트가 연결 형식 오류를 보고해 연결을 종료했어요. 새 연결로 다시 시도하세요."
-        case "timeout": "The connection timed out. Create a new invitation."
-        default: "The host closed the connection. Create a new invitation to reconnect."
-        }
-    }
     func handleHostError(_ code: String) {
         let issue = NativeRecoveryPolicy.issue(forHostErrorCode: code)
         if NativeRecoveryPolicy.shouldRetryHostError(
@@ -819,7 +814,7 @@ final class SessionModel: ObservableObject {
             diagnostics.record(issue)
             if code == "protocol", phase == .approval {
                 fail("연결 중 화질 조절에는 Mac과 Windows 앱 모두 Native.18 이상이 필요해요. 두 앱을 업데이트한 뒤 새 번호로 연결하세요.")
-            } else { fail(Self.message(code)) }
+            } else { fail(NativeRecoveryPolicy.hostErrorMessage(code)) }
         }
     }
     private func startTicker(id: UUID) {

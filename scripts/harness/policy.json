@@ -54,7 +54,7 @@
   "grandfatheredLineCeilings": {
     "native-engine/macos/Sources/KnotNativePreview/NativeUpdateModel.swift": 556,
     "native-engine/macos/Sources/KnotNativePreview/PreviewWindow.swift": 751,
-    "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift": 1079,
+    "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift": 1074,
     "native-engine/macos/Tests/KnotNativeCoreTests/SessionRegistrationTests.swift": 770,
     "native-engine/macos/Tests/KnotNativeCoreTests/TransportTests.swift": 653,
     "native-engine/windows/FileStorage.cs": 489,

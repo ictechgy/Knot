@@ -96,6 +96,20 @@ enum NativeRecoveryPolicy {
         }
     }
 
+    static func hostErrorMessage(_ code: String) -> String {
+        switch code {
+        case "auth", "expired": return "Invitation was rejected or expired. Create a new invitation."
+        case "declined": return "The host declined the request. Create a new invitation to try again."
+        case "busy": return "The host is already handling another request."
+        case "capture": return "Host capture is unavailable. Check its logged-in SDR primary display."
+        case "encoder": return "The host hardware H.264 encoder could not start."
+        case "input": return "The host stopped accepting input. Create a new invitation."
+        case "protocol": return "호스트가 연결 형식 오류를 보고해 연결을 종료했어요. 새 연결로 다시 시도하세요."
+        case "timeout": return "The connection timed out. Create a new invitation."
+        default: return "The host closed the connection. Create a new invitation to reconnect."
+        }
+    }
+
     static func storageFailureMessage(_ error: Error, prefix: String) -> String {
         if let failure = error as? NativeDeviceKeychainFailure {
             return prefix + " 키체인 오류 \(failure.status). ‘키체인 접근 허용’을 누르고 지속 접근은 macOS의 ‘항상 허용’을 확인하세요."
