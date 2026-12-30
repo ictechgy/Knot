@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "baselineHead": "96527347f6a0a0eed2d13b1722a237054284ca9a",
+  "lineCaps": {
+    "production": 450,
+    "test": 650,
+    "harnessPython": 350
+  },
+  "excludedPrefixes": [
+    "native-engine/pairing/vendor/",
+    "native-engine/macos/.build/",
+    "build/",
+    ".omx/",
+    ".omc/"
+  ],
+  "boundaries": {
+    "macosCoreRoot": "native-engine/macos/Sources/KnotNativeCore",
+    "macosCoreForbiddenImports": [
+      "AppKit",
+      "SwiftUI",
+      "Security",
+      "Network"
+    ],
+    "macosPreviewRoot": "native-engine/macos/Sources/KnotNativePreview",
+    "macosPreviewUiAllowlist": [
+      "App.swift",
+      "ClipboardModel.swift",
+      "DesktopView.swift",
+      "FileTransferModel.swift",
+      "NativeConnectionDiagnostics.swift",
+      "NativeConvenience.swift",
+      "NativeConvenienceViews.swift",
+      "NativeFilePanel.swift",
+      "NativePowerMonitor.swift",
+      "NativeStyle.swift",
+      "NativeUpdateModel.swift",
+      "NativeVideoControlsView.swift",
+      "NativeVideoIdle.swift",
+      "NativeWindowState.swift",
+      "PreviewWindow.swift"
+    ],
+    "macosNonUiForbiddenImports": [
+      "AppKit",
+      "SwiftUI"
+    ],
+    "windowsRoot": "native-engine/windows",
+    "windowsUiAllowlist": [
+      "MonitorGeometry.cs",
+      "PreviewStyle.cs",
+      "Program.cs"
+    ],
+    "windowsOsShellAdapterAllowlist": [
+      "ClipboardBridge.cs",
+      "SecretClipboard.cs",
+      "WindowsDragBridge.cs"
+    ],
+    "windowsCoreForbiddenRefs": [
+      "System.Windows.Forms",
+      "System.Drawing"
+    ]
+  },
+  "grandfatheredLineCeilings": {
+    "native-engine/macos/Sources/KnotNativePreview/NativeUpdateModel.swift": 556,
+    "native-engine/macos/Sources/KnotNativePreview/PreviewWindow.swift": 753,
+    "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift": 1084,
+    "native-engine/macos/Tests/KnotNativeCoreTests/SessionRegistrationTests.swift": 770,
+    "native-engine/macos/Tests/KnotNativeCoreTests/TransportTests.swift": 653,
+    "native-engine/windows/FileStorage.cs": 489,
+    "native-engine/windows/NativeHost.cs": 795,
+    "native-engine/windows/NativeUpdates.cs": 515,
+    "native-engine/windows/Program.cs": 1072,
+    "native-engine/windows/tests/NativeChecks.cs": 960,
+    "scripts/build_native_engine.py": 1064,
+    "scripts/check_private_storage.py": 654,
+    "scripts/tests/test_build_native_engine.py": 908,
+    "scripts/tests/test_build_snapshot.py": 723,
+    "scripts/tests/test_media_lifecycle.py": 2396
+  },
+  "syntheticHookCeilings": {
+    "native-engine/macos/Sources/KnotNativePreview/Decoder.swift": 1,
+    "native-engine/macos/Sources/KnotNativePreview/FileTransferModel.swift": 10,
+    "native-engine/macos/Sources/KnotNativePreview/NativeConnectionActivity.swift": 1,
+    "native-engine/macos/Sources/KnotNativePreview/Presentation.swift": 1,
+    "native-engine/macos/Sources/KnotNativePreview/PreviewWindow.swift": 29,
+    "native-engine/macos/Sources/KnotNativePreview/ReceiverPressure.swift": 1,
+    "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift": 1,
+    "native-engine/windows/CertificateCompatibility.cs": 1,
+    "native-engine/windows/DiscoveryServer.cs": 6,
+    "native-engine/windows/EnrollmentServer.cs": 8,
+    "native-engine/windows/NativeAudioServer.cs": 3,
+    "native-engine/windows/NativeHost.cs": 47,
+    "native-engine/windows/NativeTrust.cs": 1,
+    "native-engine/windows/PreviewStyle.cs": 1,
+    "native-engine/windows/Program.cs": 38,
+    "native-engine/windows/TrustedDevices.cs": 7,
+    "native-engine/windows/WindowsDragBridge.cs": 1
+  },
+  "loopBreak": {
+    "maxConsecutiveIdenticalSignatures": 2,
+    "oscillationWindow": 3,
+    "maxPatchRoundsPerTarget": 2,
+    "maxReviewRounds": 2,
+    "maxTier1NetProdLoc": 150
+  },
+  "requiredSpecsDir": "docs/specs",
+  "contractsFile": "native-engine/contracts/invariants.json",
+  "allowedSuites": [
+    "fast",
+    "cpp-sanitizers",
+    "swift-focus",
+    "package"
+  ]
+}

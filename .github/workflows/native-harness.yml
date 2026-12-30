@@ -1,0 +1,80 @@
+name: Native Engine Lean Harness Gate
+on:
+  push:
+    branches: ['knot-native-engine-*', 'main']
+    paths:
+      - 'AGENTS.md'
+      - 'docs/HARNESS.md'
+      - 'docs/specs/**'
+      - '.agents/skills/verify-knot-native/**'
+      - 'native-engine/**'
+      - 'scripts/harness/**'
+      - 'scripts/tests/test_native_harness.py'
+      - 'scripts/tests/test_source_checkout.py'
+      - 'scripts/tests/test_build_snapshot.py'
+      - 'scripts/tests/test_build_native_engine.py'
+      - 'scripts/tests/test_native_updates.py'
+      - 'scripts/build_native_engine.py'
+      - 'scripts/build_snapshot.py'
+      - 'scripts/check_source_checkout.py'
+      - '.github/workflows/native-harness.yml'
+  pull_request:
+    paths:
+      - 'AGENTS.md'
+      - 'docs/HARNESS.md'
+      - 'docs/specs/**'
+      - '.agents/skills/verify-knot-native/**'
+      - 'native-engine/**'
+      - 'scripts/harness/**'
+      - 'scripts/tests/test_native_harness.py'
+      - 'scripts/tests/test_source_checkout.py'
+      - 'scripts/tests/test_build_snapshot.py'
+      - 'scripts/tests/test_build_native_engine.py'
+      - 'scripts/tests/test_native_updates.py'
+      - 'scripts/build_native_engine.py'
+      - 'scripts/build_snapshot.py'
+      - 'scripts/check_source_checkout.py'
+      - '.github/workflows/native-harness.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-harness-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  harness-fast-gate:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Doctor preflight
+        run: python3 -B -m scripts.harness doctor --strict-checkout
+      - name: Static, boundary, ratchet, contract, and anti-weakening Hard Gates
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            python3 -B -m scripts.harness check --base "$BASE_SHA"
+          else
+            python3 -B -m scripts.harness check
+          fi
+      - name: Source checkout parity
+        run: python3 -B scripts/check_source_checkout.py
+      - name: Harness and Python regression suites
+        run: python3 -B -m scripts.harness drive --suite fast --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
+      - name: Portable C++ ASan/UBSan suites
+        run: python3 -B -m scripts.harness drive --suite cpp-sanitizers --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-cpp"
+      - name: Verify HEAD-bound evidence
+        run: |
+          python3 -B -m scripts.harness evidence verify --run-dir "build/native-harness/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
+          python3 -B -m scripts.harness evidence verify --run-dir "build/native-harness/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-cpp"
+      - name: Upload harness evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: native-harness-evidence
+          path: build/native-harness/
+          if-no-files-found: warn

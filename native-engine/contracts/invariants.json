@@ -1,0 +1,411 @@
+{
+  "schema": 1,
+  "description": "Executable cross-platform and platform-owned contract invariants for Knot Native Engine.",
+  "invariants": [
+    {
+      "id": "FILE-PORT",
+      "value": 48634,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "port\\s*==\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bPort\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/FileChecks.cs"
+      ]
+    },
+    {
+      "id": "FILE-CHUNK-BYTES",
+      "value": 65536,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+chunkBytes\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bChunkSize\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/FileChecks.cs"
+      ]
+    },
+    {
+      "id": "FILE-MAX-SIZE",
+      "value": 8589934592,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+maximumSize\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bMaximumSize\\s*=\\s*([0-9_]+)L?"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/FileChecks.cs"
+      ]
+    },
+    {
+      "id": "FILE-MAX-ENTRIES",
+      "value": 256,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+maximumEntries\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bEntryLimit\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/FileChecks.cs"
+      ]
+    },
+    {
+      "id": "TREE-MAX-NODES",
+      "value": 4096,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+maximumTreeNodes\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bTreeNodeLimit\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/TreeChecks.cs"
+      ]
+    },
+    {
+      "id": "TREE-MAX-DEPTH",
+      "value": 16,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+maximumTreeDepth\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bTreeDepthLimit\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/TreeChecks.cs"
+      ]
+    },
+    {
+      "id": "TREE-MAX-META",
+      "value": 1048576,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+maximumTreeMetadata\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bTreeMetadataLimit\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/TreeChecks.cs"
+      ]
+    },
+    {
+      "id": "TREE-MAX-RUN-NODES",
+      "value": 8192,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+maximumRunNodes\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bRunNodeLimit\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileProtocolTests.swift",
+        "native-engine/windows/tests/TreeChecks.cs"
+      ]
+    },
+    {
+      "id": "FILE-RATE-BPS",
+      "value": 2097152,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
+          "pattern": "static\\s+let\\s+bytesPerSecond\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileProtocol.cs",
+          "pattern": "\\bRateBytesPerSecond\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileClientTests.swift",
+        "native-engine/windows/tests/FileChecks.cs"
+      ]
+    },
+    {
+      "id": "EXPORT-TTL-SECONDS",
+      "value": 60,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/FileTransferModel.swift",
+          "pattern": "exportNow\\(\\)\\s*\\+\\s*\\.seconds\\(([0-9_]+)\\)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileExportStorage.cs",
+          "pattern": "now\\(\\)\\s*\\+\\s*([0-9_]+)L?\\s*\\*\\s*Stopwatch\\.Frequency"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileClientTests.swift",
+        "native-engine/windows/tests/DragBridgeChecks.cs"
+      ]
+    },
+    {
+      "id": "EXPORT-MAX-ITEMS",
+      "value": 32,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/FileTransferModel.swift",
+          "pattern": "listing\\.entries\\.count\\s*<=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/FileExportStorage.cs",
+          "pattern": "paths\\.Length\\s*>\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/FileClientTests.swift",
+        "native-engine/windows/tests/DragBridgeChecks.cs"
+      ]
+    },
+    {
+      "id": "TRUST-PORT",
+      "value": 48635,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
+          "pattern": "port:\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/TrustedDevices.cs",
+          "pattern": "\\bPort\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/TrustedReconnectTests.swift",
+        "native-engine/windows/tests/LiveTrustResumeChecks.cs"
+      ]
+    },
+    {
+      "id": "TRUST-MAX-DEVICES",
+      "value": 16,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
+          "pattern": "devices\\.count\\s*<=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/TrustedDevices.cs",
+          "pattern": "count\\s*>\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/NativeDeviceKeychainTests.swift",
+        "native-engine/windows/tests/LiveTrustResumeChecks.cs"
+      ]
+    },
+    {
+      "id": "AUDIO-PORT",
+      "value": 48636,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/NativeAudioProtocol.swift",
+          "pattern": "static\\s+let\\s+port\\s*:\\s*UInt16\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/NativeAudioProtocol.cs",
+          "pattern": "\\bPort\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/SessionAudioIntegrationTests.swift",
+        "native-engine/windows/tests/AudioChecks.cs"
+      ]
+    },
+    {
+      "id": "AUDIO-SAMPLE-RATE",
+      "value": 48000,
+      "kind": "int",
+      "platforms": [
+        "macos",
+        "windows"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/NativeAudioProtocol.swift",
+          "pattern": "static\\s+let\\s+sampleRate\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/NativeAudioProtocol.cs",
+          "pattern": "\\bSampleRate\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/SessionAudioIntegrationTests.swift",
+        "native-engine/windows/tests/AudioChecks.cs"
+      ]
+    },
+    {
+      "id": "RECONNECT-BACKOFF",
+      "value": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        30
+      ],
+      "kind": "int_list",
+      "platforms": [
+        "macos"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
+          "pattern": "let\\s+delays\\s*:\\s*\\[Int64\\]\\s*=\\s*\\[([0-9,\\s_]+)\\]"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/TrustedReconnectTests.swift",
+        "native-engine/macos/Tests/KnotNativeCoreTests/SystemSleepReconnectTests.swift"
+      ]
+    },
+    {
+      "id": "MEDIA-SILENCE-BUDGET",
+      "value": 10,
+      "kind": "int",
+      "platforms": [
+        "macos"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
+          "pattern": "let\\s+silence\\s*:\\s*Duration\\s*=.*:\\s*\\.seconds\\(([0-9_]+)\\)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/SystemSleepReconnectTests.swift",
+        "native-engine/macos/Tests/KnotNativeCoreTests/SessionVideoControlTests.swift"
+      ]
+    },
+    {
+      "id": "VIDEO-CONTROL-TIMEOUT",
+      "value": 30,
+      "kind": "int",
+      "platforms": [
+        "macos"
+      ],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
+          "pattern": "now\\s*-\\s*pendingBegan\\s*>=\\s*\\.seconds\\(([0-9_]+)\\)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/SessionVideoControlTests.swift"
+      ]
+    }
+  ]
+}
