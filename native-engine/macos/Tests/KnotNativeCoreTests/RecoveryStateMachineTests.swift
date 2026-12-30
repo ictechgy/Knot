@@ -1,16 +1,18 @@
 import Foundation
 import Testing
+import KnotNativeCore
 @testable import KnotNativePreview
 
 struct RecoveryStateMachineTests {
-    private func sampleDevice(id: String = "dev-1", address: String = "192.168.1.10", pinByte: UInt8 = 0xaa) -> SavedNativeDevice {
-        SavedNativeDevice(
-            id: id,
-            name: "Office PC",
-            address: address,
-            certificateSHA256: String(repeating: String(format: "%02x", pinByte), count: 32),
-            secretBase64: Data(repeating: 7, count: 32).base64EncodedString()
+    private func sampleDevice(address: String = "192.168.1.10", pinByte: UInt8 = 0xaa) throws -> SavedNativeDevice {
+        let pin = String(repeating: String(format: "%02x", pinByte), count: 32)
+        let token = Invitation.encodeBase64URL(Data(repeating: 9, count: 32))
+        let json = try JSONSerialization.data(
+            withJSONObject: ["v": 1, "address": address, "port": 48631, "certificateSHA256": pin, "token": token],
+            options: [.sortedKeys]
         )
+        let invitation = try Invitation("knot-native:v1:" + Invitation.encodeBase64URL(json))
+        return try NativeTrustedClient.newDevice(invitation: invitation, name: "Office PC")
     }
 
     @Test func backoffSaturatesAtThirtySecondsWithoutOverflow() {
@@ -63,14 +65,17 @@ struct RecoveryStateMachineTests {
         #expect(diagnostics.firstIssue == nil)
     }
 
-    @Test func authorizedDeviceRequiresMatchingSavedCredential() {
-        let saved = sampleDevice()
-        let other = sampleDevice(id: "dev-2", address: "192.168.1.99", pinByte: 0xbb)
+    @Test func authorizedDeviceRequiresMatchingSavedCredential() throws {
+        let saved = try sampleDevice()
+        let other = try sampleDevice(address: "192.168.1.99", pinByte: 0xbb)
         #expect(NativeRecoveryPolicy.authorizedDevice(
             autoReconnect: true, recovery: .current(saved), selected: saved,
             authenticatedEndpoint: nil, savedDevices: [saved]) == saved)
         #expect(NativeRecoveryPolicy.authorizedDevice(
             autoReconnect: false, recovery: .current(saved), selected: saved,
+            authenticatedEndpoint: nil, savedDevices: [saved]) == nil)
+        #expect(NativeRecoveryPolicy.authorizedDevice(
+            autoReconnect: true, recovery: .current(saved), selected: other,
             authenticatedEndpoint: nil, savedDevices: [saved]) == nil)
         #expect(NativeRecoveryPolicy.authorizedDevice(
             autoReconnect: true, recovery: .current(saved), selected: saved,

@@ -151,6 +151,59 @@ def _run_cpp_sanitizers(root, run_dir):
     return steps
 
 
+def _run_swift_typecheck(root, run_dir):
+    if platform.system() != "Darwin" or not shutil.which("/usr/bin/swiftc"):
+        return []
+    mac_root = root / "native-engine/macos"
+    core_dir = mac_root / "Sources/KnotNativeCore"
+    prev_dir = mac_root / "Sources/KnotNativePreview"
+    test_dir = mac_root / "Tests/KnotNativeCoreTests"
+    ck_dir = mac_root / "Sources/CKnotPairing"
+    pi_dir = root / "native-engine/pairing/include"
+    if not (core_dir.is_dir() and prev_dir.is_dir() and ck_dir.is_dir() and pi_dir.is_dir()):
+        return []
+    plat = subprocess.check_output(["xcrun", "--show-sdk-platform-path"], text=True).strip()
+    dev = subprocess.check_output(["xcode-select", "-p"], text=True).strip()
+    testing_lib = f"{dev}/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx/testing"
+    plugin_dir = f"{dev}/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing"
+    core_files = [str(p) for p in sorted(core_dir.glob("*.swift"))]
+    prev_files = [str(p) for p in sorted(prev_dir.glob("*.swift"))]
+    test_files = [str(p) for p in sorted(test_dir.glob("*.swift"))] if test_dir.is_dir() else []
+    steps = []
+    with tempfile.TemporaryDirectory(prefix="knot-swift-tc-") as tmp:
+        c_step = run_step(
+            root, run_dir, "swift-typecheck-core",
+            ["/usr/bin/swiftc", "-swift-version", "6", "-enable-testing", "-parse-as-library",
+             "-emit-module", "-module-name", "KnotNativeCore", "-I", str(ck_dir), "-Xcc", f"-I{pi_dir}",
+             *core_files, "-o", f"{tmp}/KnotNativeCore.swiftmodule"],
+            timeout_sec=120,
+        )
+        steps.append(c_step)
+        if c_step["status"] != "PASS":
+            return steps
+        p_step = run_step(
+            root, run_dir, "swift-typecheck-preview",
+            ["/usr/bin/swiftc", "-swift-version", "6", "-enable-testing", "-parse-as-library",
+             "-emit-module", "-module-name", "KnotNativePreview", "-I", tmp, "-I", str(ck_dir),
+             "-Xcc", f"-I{pi_dir}", *prev_files, "-o", f"{tmp}/KnotNativePreview.swiftmodule"],
+            timeout_sec=120,
+        )
+        steps.append(p_step)
+        if p_step["status"] != "PASS" or not test_files:
+            return steps
+        t_argv = [
+            "/usr/bin/swiftc", "-swift-version", "6", "-typecheck", "-parse-as-library",
+            "-I", tmp, "-I", str(ck_dir), "-Xcc", f"-I{pi_dir}",
+            "-F", f"{plat}/Developer/Library/Frameworks", "-I", f"{plat}/Developer/usr/lib",
+            "-F", testing_lib, "-I", testing_lib,
+        ]
+        if os.path.isdir(plugin_dir):
+            t_argv.extend(["-plugin-path", plugin_dir])
+        t_argv.extend(test_files)
+        steps.append(run_step(root, run_dir, "swift-typecheck-tests", t_argv, timeout_sec=180))
+    return steps
+
+
 def _run_fast_suite(root, run_dir, base=None):
     steps = []
     # 1. Static/boundary/ratchet/contract/anti-weakening checks
@@ -169,6 +222,8 @@ def _run_fast_suite(root, run_dir, base=None):
     for sid, pattern in py_tests:
         argv = [sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p", pattern]
         steps.append(run_step(root, run_dir, sid, argv, timeout_sec=120))
+    # 3. Full Swift 6 typecheck of Core + Preview + Tests (zero cmake/.build dependency)
+    steps.extend(_run_swift_typecheck(root, run_dir))
     return steps
 
 
