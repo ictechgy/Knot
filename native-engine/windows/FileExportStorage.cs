@@ -137,13 +137,27 @@ namespace Knot.NativePreview
             foreach (KeyValuePair<string, Export> pair in values) if (stamp >= pair.Value.Expires) stale.Add(pair.Key);
             foreach (string key in stale) { values[key].Source.Dispose(); values.Remove(key); }
         }
-        internal List<FileEntrySnapshot> Add(string nonce, string[] paths)
+        internal List<FileExportSource> Prepare(string nonce, string[] paths)
         {
             if (!FileProtocol.Hex(nonce, 32) || paths == null || paths.Length < 1 || paths.Length > 32) throw new FileTransferException("denied");
             List<FileExportSource> opened = new List<FileExportSource>();
             try
             {
                 foreach (string path in paths) opened.Add(FileExportSource.Capture(path));
+                List<FileExportSource> ready = opened; opened = null;
+                return ready;
+            }
+            finally { if (opened != null) foreach (FileExportSource source in opened) source.Dispose(); }
+        }
+        internal List<FileEntrySnapshot> Commit(string nonce, List<FileExportSource> opened)
+        {
+            if (!FileProtocol.Hex(nonce, 32) || opened == null || opened.Count < 1 || opened.Count > 32)
+            {
+                if (opened != null) foreach (FileExportSource source in opened) source.Dispose();
+                throw new FileTransferException("denied");
+            }
+            try
+            {
                 List<FileEntrySnapshot> entries = new List<FileEntrySnapshot>();
                 lock (gate)
                 {
@@ -158,6 +172,10 @@ namespace Knot.NativePreview
                 }
             }
             finally { foreach (FileExportSource source in opened) source.Dispose(); }
+        }
+        internal List<FileEntrySnapshot> Add(string nonce, string[] paths)
+        {
+            return Commit(nonce, Prepare(nonce, paths));
         }
         internal FileExportSource Claim(string id)
         {

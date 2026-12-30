@@ -243,8 +243,15 @@ namespace Knot.NativePreview
             {
                 CheckActive(); if (captureDrag == null) throw new FileTransferException("denied");
                 string[] paths = captureDrag(nonce); CheckActive();
+                // Open OS handles outside the shared host gate so slow disk I/O
+                // cannot stall media heartbeats or Stop().
+                List<FileExportSource> prepared = exports.Prepare(nonce, paths);
                 List<FileEntrySnapshot> captured;
-                lock (gate) { EnsureActive(); captured = exports.Add(nonce, paths); }
+                try
+                {
+                    lock (gate) { EnsureActive(); captured = exports.Commit(nonce, prepared); prepared = null; }
+                }
+                finally { if (prepared != null) foreach (FileExportSource source in prepared) source.Dispose(); }
                 foreach (FileEntrySnapshot entry in captured) Write(tls, client, 0x43, FileProtocol.Entry(entry));
                 Write(tls, client, 0x44, FileProtocol.Json("{\"count\":" + captured.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"truncated\":false}"));
             }
@@ -333,14 +340,19 @@ namespace Knot.NativePreview
             string id = FileProtocol.Text(FileProtocol.Object(bytes, "entry"), "entry");
             if (!FileProtocol.Hex(id, 32)) throw new FileTransferException("protocol");
             FileExportSource selected;
+            FileEntrySnapshot pendingEntry = null;
             lock (gate)
             {
                 EnsureActive(); selected = exports.Claim(id);
-                if (selected == null)
-                {
-                    FileEntrySnapshot entry; if (!entries.TryGetValue(id, out entry)) throw new FileTransferException("missing");
-                    selected = new FileExportSource(root.OpenEntry(entry.Name), entry);
-                }
+                if (selected == null && !entries.TryGetValue(id, out pendingEntry))
+                    throw new FileTransferException("missing");
+            }
+            if (selected == null)
+            {
+                // Open shared-root file outside the shared host gate, then recheck active.
+                FileExportSource opened = new FileExportSource(root.OpenEntry(pendingEntry.Name), pendingEntry);
+                try { CheckActive(); selected = opened; opened = null; }
+                finally { if (opened != null) opened.Dispose(); }
             }
             using (FileExportSource source = selected)
             {

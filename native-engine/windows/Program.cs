@@ -88,7 +88,7 @@ namespace Knot.NativePreview
         private string fixtureCode = "";
         private bool closing, helpVisible, networkExpanded, settingWrapWidths, invitationAvailable, responsiveLayout, compactMode, densityApplied;
 
-        internal PreviewForm() : this(PrivateAddresses(), false, null, 1f) { }
+        internal PreviewForm() : this(ShareLifecycle.PrivateAddresses(), false, null, 1f) { }
 
         // The separate fixture supplies fake adapters and omits action handlers.
         // Production Main cannot select fixture mode through arguments.
@@ -845,20 +845,6 @@ namespace Knot.NativePreview
                 catch (Exception) { rawStatus = "공유 폴더를 열지 못했어요. 표시한 경로를 탐색기에서 확인해주세요."; ApplyCurrentPresentation(); }
             };
         }
-        private static List<AdapterChoice> PrivateAddresses()
-        {
-            List<AdapterChoice> result = new List<AdapterChoice>();
-            foreach (NetworkInterface adapter in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (adapter.OperationalStatus != OperationalStatus.Up) continue;
-                IPInterfaceProperties properties = adapter.GetIPProperties(); bool gateway = false;
-                foreach (GatewayIPAddressInformation entry in properties.GatewayAddresses)
-                    if (entry.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !entry.Address.Equals(IPAddress.Any) && !IPAddress.IsLoopback(entry.Address)) gateway = true;
-                foreach (UnicastIPAddressInformation entry in properties.UnicastAddresses)
-                    if (NativeProtocol.IsPrivate(entry.Address)) result.Add(new AdapterChoice(entry.Address, adapter.Name, adapter.NetworkInterfaceType, gateway));
-            }
-            return AdapterChoice.Ordered(result);
-        }
         private void OnUi(Action action)
         {
             if (closing || IsDisposed || !IsHandleCreated) return;
@@ -902,6 +888,25 @@ namespace Knot.NativePreview
             // authority never opts the owner into playback capture.
             if (!ownerInitiated) allowAudio.Checked = false;
             return allowAudio.Checked;
+        }
+        private bool RefreshSelectedAdapter()
+        {
+            AdapterChoice prior = addresses.SelectedItem as AdapterChoice;
+            List<AdapterChoice> latest = ShareLifecycle.PrivateAddresses();
+            addresses.Items.Clear();
+            foreach (AdapterChoice item in latest) addresses.Items.Add(item);
+            int idx = ShareLifecycle.SelectPreferredAdapterIndex(latest, prior != null ? prior.Address : null);
+            if (idx < 0) return false;
+            addresses.SelectedIndex = idx;
+            return true;
+        }
+        private void ResumeRegisteredHost(int attempt)
+        {
+            ShareResumeOutcome outcome = ShareLifecycle.TryResume(shareRequested, closing, true, null,
+                RefreshSelectedAdapter, delegate { StartShare(false); return server != null; });
+            ShareLifecycle.ScheduleTransientRetry(outcome, attempt, delegate {
+                OnUi(delegate { if (!closing && shareRequested && server == null) ResumeRegisteredHost(attempt + 1); });
+            });
         }
         private void StartShare(bool ownerInitiated = false)
         {
@@ -972,33 +977,19 @@ namespace Knot.NativePreview
                         presentation.Clear(run.Identity); run.Dispose(); server = null; lifecycleTimer.Stop();
                         phase = HostViewPhase.Stopped; invitationAvailable = false;
                         ApplyCurrentPresentation();
-                        RegisteredConnectionResume.TryResume(shareRequested, closing, run.MayResumeRegisteredConnection, delegate { StartShare(); });
+                        if (run.MayResumeRegisteredConnection) ResumeRegisteredHost(0);
                     });
                 };
                 rawStatus = run.UsesEnrollment ? EnrollmentGuidance.Ready : "Mac에서 연결 코드를 입력한 뒤, 이 PC에서 요청을 허용해주세요.";
                 ShowHelp(false); ApplyCurrentPresentation(); lifecycleTimer.Start(); run.Start();
             }
-            catch (CertificateRenewalRequiredException)
+            catch (Exception error)
             {
-                certificateRenewalRequired = true;
-                FailShareStart("저장된 공유 인증서가 만료됐어요. ‘만료 인증서 갱신하고 공유’를 누르면 이전 Mac 등록을 해제하고 새 인증서를 만들어요. Mac에서도 이전 PC를 지우고 새 번호로 등록해주세요.");
-            }
-            catch (CertificateCompatibilityException)
-            {
-                certificateCompatibilityRequired = true;
-                FailShareStart("기존 인증서의 키 또는 유효기간이 Mac 보안 기준에 맞지 않아요. ‘호환 인증서로 전환하고 공유’를 눌러 새 번호로 연결하세요.");
-            }
-            catch (System.Security.Cryptography.CryptographicException)
-            {
-                FailShareStart("저장된 공유 인증서를 확인하지 못했어요. 인증서를 자동으로 교체하지 않습니다. Windows 사용자 계정과 인증서 저장소 접근을 확인해주세요.");
-            }
-            catch (PairingSetupException)
-            {
-                FailShareStart(EnrollmentGuidance.For(EnrollmentFailure.Setup));
-            }
-            catch (Exception)
-            {
-                FailShareStart("화면 공유를 시작하지 못했어요. 선택한 네트워크와 TCP 48631·48632, UDP 48633의 연결 허용 여부를 확인해주세요.");
+                bool renewal, compat;
+                string guidance = ShareLifecycle.StartFailureGuidance(error, out renewal, out compat);
+                if (renewal) certificateRenewalRequired = true;
+                if (compat) certificateCompatibilityRequired = true;
+                FailShareStart(guidance);
             }
         }
         private void FailShareStart(string guidance)

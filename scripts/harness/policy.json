@@ -15,12 +15,7 @@
   ],
   "boundaries": {
     "macosCoreRoot": "native-engine/macos/Sources/KnotNativeCore",
-    "macosCoreForbiddenImports": [
-      "AppKit",
-      "SwiftUI",
-      "Security",
-      "Network"
-    ],
+    "macosCoreForbiddenImports": ["AppKit", "SwiftUI", "Security", "Network"],
     "macosPreviewRoot": "native-engine/macos/Sources/KnotNativePreview",
     "macosPreviewUiAllowlist": [
       "App.swift",
@@ -39,10 +34,7 @@
       "NativeWindowState.swift",
       "PreviewWindow.swift"
     ],
-    "macosNonUiForbiddenImports": [
-      "AppKit",
-      "SwiftUI"
-    ],
+    "macosNonUiForbiddenImports": ["AppKit", "SwiftUI"],
     "windowsRoot": "native-engine/windows",
     "windowsUiAllowlist": [
       "MonitorGeometry.cs",
@@ -68,7 +60,7 @@
     "native-engine/windows/FileStorage.cs": 489,
     "native-engine/windows/NativeHost.cs": 795,
     "native-engine/windows/NativeUpdates.cs": 515,
-    "native-engine/windows/Program.cs": 1072,
+    "native-engine/windows/Program.cs": 1063,
     "native-engine/windows/tests/NativeChecks.cs": 960,
     "scripts/build_native_engine.py": 1064,
     "scripts/check_private_storage.py": 654,
