@@ -35,6 +35,13 @@ enum NativeConnectionIssue: String, CaseIterable, Sendable {
     case credentialStore = "storage.reconnect-keychain"
     case protocolFailure = "protocol.validation"
     case hostTimeout = "host.timeout"
+    case hostBusy = "host.busy"
+    case hostAuth = "host.auth"
+    case hostCapture = "host.capture"
+    case hostDisplay = "host.display"
+    case hostEncoder = "host.encoder"
+    case hostInput = "host.input"
+    case hostProtocol = "host.protocol"
     case hostFailure = "host.failure"
 }
 
@@ -150,8 +157,12 @@ final class NativeConnectionDiagnostics: ObservableObject {
     private var elapsedSeconds: Int {
         Int(clamping: max(.zero, now() - began).components.seconds)
     }
+    var hasVisibleHistory: Bool {
+        firstIssue != nil || !keychainEntries.isEmpty ||
+            recoveryEntries.contains(where: { [.didWake, .registrationFailed, .transportFailure].contains($0.event) })
+    }
     var report: String {
-        guard firstIssue != nil || !keychainEntries.isEmpty else { return "" }
+        guard hasVisibleHistory else { return "" }
         var lines = ["Knot connection diagnostics v2", "App build: " + buildIdentity.diagnosticValue,
                      "Clock: elapsed seconds since app launch.",
                      "First issue: " + (firstIssue?.line ?? "none"), "Recent issues:"] + entries.map(\.line)
@@ -171,7 +182,7 @@ final class NativeConnectionDiagnostics: ObservableObject {
 struct NativeConnectionDiagnosticsView: View {
     @ObservedObject var diagnostics: NativeConnectionDiagnostics
     var body: some View {
-        if !diagnostics.entries.isEmpty || !diagnostics.keychainEntries.isEmpty {
+        if diagnostics.hasVisibleHistory {
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("이번 앱 실행 중 확인한 오류와 자동 복구 판단이에요. 시간은 앱 실행 시점 기준이며 재시도 후에도 남아요. 아래 내용을 선택해 복사할 수 있어요.")

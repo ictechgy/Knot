@@ -21,8 +21,7 @@ final class SessionModel: ObservableObject {
     @Published var autoReconnect = true {
         didSet {
             if !autoReconnect {
-                let wasRecovering: Bool
-                switch registeredRecovery { case .transient, .suspended: wasRecovering = true; default: wasRecovering = false }
+                let wasRecovering = registeredRecovery?.isRecovering == true
                 clearAutomaticRecovery()
                 recordRecovery(.recoveryDisabled)
                 if !active {
@@ -76,13 +75,7 @@ final class SessionModel: ObservableObject {
     private var wakeReconnectTask: Task<Void, Never>?
     // Selection is presentation state and can survive a terminal failure. Only
     // this explicit intent authorizes automatic recovery of the current PC.
-    private enum RegisteredRecovery {
-        case current(SavedNativeDevice), transient(SavedNativeDevice), suspended(SavedNativeDevice)
-        var device: SavedNativeDevice {
-            switch self { case .current(let device), .transient(let device), .suspended(let device): device }
-        }
-    }
-    private var registeredRecovery: RegisteredRecovery?
+    private var registeredRecovery: NativeRegisteredRecovery?
     @Published private(set) var isSystemSleeping = false
     private var reconnectAttempt = 0
     var reconnectAttemptCount: Int { reconnectAttempt }
@@ -190,7 +183,7 @@ final class SessionModel: ObservableObject {
         savedDevices = Array(initialSavedDevices.prefix(16))
         selectedTrustedDevice = initialRegisteredDevice
         if initialRegisteredDevice != nil { reconnectMethod = .registered }
-        registeredRecovery = initialRegisteredDevice.map(RegisteredRecovery.current)
+        registeredRecovery = initialRegisteredDevice.map(NativeRegisteredRecovery.current)
         recoveryCredential = initialRegisteredDevice == nil ? .none : .saved
     }
 
@@ -353,14 +346,22 @@ final class SessionModel: ObservableObject {
             let device = try NativeTrustedClient.newDevice(invitation: invitation, name: savedDeviceLabel)
             let run = identity
             recordRecovery(.registrationStarted)
-            registrationTask = Task { [weak self, registerDevice, viewerLabel] in
+            registrationTask = Task { [weak self, registerDevice, makeTrustedClient, viewerLabel] in
+                var remoteRegistered = false
+                var stage: NativeRegistrationFailureStage = .remoteRegister
                 do {
                     try await registerDevice(device, viewerLabel, invitation)
-                    guard let self, self.identity == run, !Task.isCancelled else { return }
+                    remoteRegistered = true
+                    guard let self, self.identity == run, !Task.isCancelled else {
+                        if let client = try? makeTrustedClient(device, viewerLabel) { _ = try? await client.connect(revoke: true) }
+                        return
+                    }
+                    stage = .localWrite
                     var devices = try self.readDeviceStore()
                     devices.removeAll { $0.id == device.id }
                     guard devices.count < 16 else { throw NativeFailure.state }
-                    devices.append(device); try self.persistDeviceStore(devices)
+                    devices.append(device)
+                    try self.persistDeviceStore(devices, stage: &stage)
                     self.savedDevices = devices; self.selectedTrustedDevice = device; self.registrationTask = nil
                     self.authenticatedRecoveryEndpoint = nil; self.recoveryCredential = .saved
                     self.registeredRecovery = self.autoReconnect ? .current(device) : nil
@@ -368,11 +369,15 @@ final class SessionModel: ObservableObject {
                     self.recordRecovery(.registrationSaved)
                     self.updateStreamingStatus()
                 } catch {
+                    var revoked: Bool? = nil
+                    if remoteRegistered, let client = try? makeTrustedClient(device, viewerLabel) {
+                        revoked = (try? await client.connect(revoke: true)) != nil
+                    }
                     guard let self, self.identity == run, !Task.isCancelled else { return }
                     self.registrationNeedsRetry = true
-                    self.noteDeviceStorageFailure(error)
-                    let message = self.storageFailureMessage(error,
-                        prefix: "화면은 연결됐지만 PC 등록을 저장하지 못했어요. 자동 재연결은 준비되지 않았어요. Windows의 등록 기기를 확인해주세요.")
+                    if stage != .remoteRegister { self.noteDeviceStorageFailure(error) }
+                    let message = NativeRecoveryPolicy.registrationFailureMessage(
+                        stage: stage, error: error, compensationRevoked: revoked)
                     self.savedDeviceStorageMessage = message; self.status = message
                     self.registrationTask = nil; self.recordRecovery(.registrationFailed)
                 }
@@ -380,35 +385,30 @@ final class SessionModel: ObservableObject {
         } catch {
             registrationNeedsRetry = true
             noteDeviceStorageFailure(error)
-            let message = storageFailureMessage(error,
-                prefix: "PC 등록을 준비하지 못했어요. 화면 연결은 계속되지만 자동 재연결은 준비되지 않았어요.")
+            let message = NativeRecoveryPolicy.registrationFailureMessage(stage: .prepareLocal, error: error)
             savedDeviceStorageMessage = message; status = message
             recordRecovery(.registrationFailed)
         }
     }
-    private func persistDeviceStore(_ devices: [SavedNativeDevice]) throws {
+    private func persistDeviceStore(_ devices: [SavedNativeDevice], stage: inout NativeRegistrationFailureStage) throws {
         guard !isAuthorizingSavedDeviceStorage else { throw NativeFailure.state }
+        stage = .localWrite
         try saveSavedDevices(devices)
         // Do not advertise recovery until a fresh read returns the exact bytes'
         // decoded credentials, including id, pin and secret.
+        stage = .localReadback
         guard try readDeviceStore() == devices else { throw NativeFailure.trust }
     }
     private func noteDeviceStorageFailure(_ error: Error) {
         if let failure = error as? NativeDeviceKeychainFailure { diagnostics.recordKeychainFailure(failure) }
     }
     private func storageFailureMessage(_ error: Error, prefix: String) -> String {
-        if let failure = error as? NativeDeviceKeychainFailure {
-            return prefix + " 키체인 오류 \(failure.status). ‘키체인 접근 허용’을 누르고 지속 접근은 macOS의 ‘항상 허용’을 확인하세요."
-        }
-        return prefix + " 키체인 접근을 확인하세요."
+        NativeRecoveryPolicy.storageFailureMessage(error, prefix: prefix)
     }
     private func scheduleReconnect(_ device: SavedNativeDevice) {
         guard !isSystemSleeping, !active, recoveryDevice == device else { return }
-        let delays: [Int64] = [1, 2, 4, 8, 16, 30]
-        let delay = delays[min(reconnectAttempt, delays.count - 1)]
-        // Saturate the backoff counter. An extended outage must not exhaust
-        // recovery or overflow a counter, and only one retry task exists.
-        reconnectAttempt = min(reconnectAttempt + 1, delays.count)
+        let (delay, nextAttempt) = NativeRecoveryPolicy.nextBackoff(attempt: reconnectAttempt)
+        reconnectAttempt = nextAttempt
         beginConnectionActivity()
         status = "연결이 끊겼어요. \(delay)초 후 등록된 PC에 다시 연결해요. 복구될 때까지 계속 시도해요."
         let run = identity
@@ -437,11 +437,13 @@ final class SessionModel: ObservableObject {
         }
     }
     private var recoveryDevice: SavedNativeDevice? {
-        guard autoReconnect, let authorization = registeredRecovery?.device,
-              selectedTrustedDevice == authorization, savedDevices.contains(authorization) else { return nil }
-        let target = authenticatedRecoveryEndpoint ?? authorization
-        guard target.hasSameCredential(as: authorization) else { return nil }
-        return target
+        NativeRecoveryPolicy.authorizedDevice(
+            autoReconnect: autoReconnect,
+            recovery: registeredRecovery,
+            selected: selectedTrustedDevice,
+            authenticatedEndpoint: authenticatedRecoveryEndpoint,
+            savedDevices: savedDevices
+        )
     }
     private func clearAutomaticRecovery() {
         let cancelledRetry = reconnectTask != nil
@@ -472,15 +474,9 @@ final class SessionModel: ObservableObject {
         }
     }
     private func recordRecovery(_ event: NativeRecoveryEvent) {
-        let intent: NativeRecoveryIntent
-        switch registeredRecovery {
-        case .current: intent = .current
-        case .transient: intent = .transient
-        case .suspended: intent = .suspended
-        case nil: intent = .none
-        }
         diagnostics.recordRecovery(event, snapshot: NativeRecoverySnapshot(autoReconnect: autoReconnect,
-            credential: recoveryCredential, isSystemSleeping: isSystemSleeping, intent: intent,
+            credential: recoveryCredential, isSystemSleeping: isSystemSleeping,
+            intent: registeredRecovery?.intent ?? .none,
             scheduled: reconnectTask != nil || wakeReconnectTask != nil, attempt: reconnectAttempt))
     }
     private func beginConnectionActivity() {
@@ -492,13 +488,12 @@ final class SessionModel: ObservableObject {
     }
     func systemWillSleep() {
         guard !isSystemSleeping else { return }
-        let candidate: SavedNativeDevice?
-        switch registeredRecovery {
-        case .current: candidate = active ? recoveryDevice : nil
-        case .transient: candidate = recoveryDevice
-        case .suspended: candidate = wakeReconnectTask != nil ? recoveryDevice : nil
-        default: candidate = nil
-        }
+        let candidate = NativeRecoveryPolicy.sleepCandidate(
+            recovery: registeredRecovery,
+            active: active,
+            wakeScheduled: wakeReconnectTask != nil,
+            authorizedDevice: recoveryDevice
+        )
         let hadConnection = active || hasPendingReconnect || candidate != nil
         isSystemSleeping = true
         recordRecovery(.willSleep)
@@ -611,7 +606,7 @@ final class SessionModel: ObservableObject {
         } else if matches.count > 1 {
             recoveryCredential = .ambiguous; adoptionEvent = .numberAmbiguous
         } else { recoveryCredential = .none; adoptionEvent = .numberTemporary }
-        registeredRecovery = autoReconnect ? selectedTrustedDevice.map(RegisteredRecovery.current) : nil
+        registeredRecovery = autoReconnect ? selectedTrustedDevice.map(NativeRegisteredRecovery.current) : nil
         reconnectAttempt = 0
         // An already saved identity needs a fresh proof on recovery, never an
         // implicit re-registration or key rotation, even when Remember is on.
@@ -813,12 +808,12 @@ final class SessionModel: ObservableObject {
         }
     }
     func handleHostError(_ code: String) {
-        // A registered grant can race the host's short preclaim admission
-        // budget. The host remains ready in that case: authenticate afresh.
-        // Ready/streaming errors, temporary invitations and trust failures do
-        // not acquire this recovery permission.
-        let issue: NativeConnectionIssue = code == "timeout" ? .hostTimeout : .hostFailure
-        if phase == .approval, recoveryDevice != nil, ["timeout", "busy"].contains(code) {
+        let issue = NativeRecoveryPolicy.issue(forHostErrorCode: code)
+        if NativeRecoveryPolicy.shouldRetryHostError(
+            phaseIsApproval: phase == .approval,
+            hasRecoveryDevice: recoveryDevice != nil,
+            code: code
+        ) {
             transportFailed(reason: issue)
         } else {
             diagnostics.record(issue)

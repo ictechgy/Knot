@@ -6,10 +6,7 @@
       "id": "FILE-PORT",
       "value": 48634,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -29,10 +26,7 @@
       "id": "FILE-CHUNK-BYTES",
       "value": 65536,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -52,10 +46,7 @@
       "id": "FILE-MAX-SIZE",
       "value": 8589934592,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -75,10 +66,7 @@
       "id": "FILE-MAX-ENTRIES",
       "value": 256,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -98,10 +86,7 @@
       "id": "TREE-MAX-NODES",
       "value": 4096,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -121,10 +106,7 @@
       "id": "TREE-MAX-DEPTH",
       "value": 16,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -144,10 +126,7 @@
       "id": "TREE-MAX-META",
       "value": 1048576,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -167,10 +146,7 @@
       "id": "TREE-MAX-RUN-NODES",
       "value": 8192,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -190,10 +166,7 @@
       "id": "FILE-RATE-BPS",
       "value": 2097152,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift",
@@ -213,10 +186,7 @@
       "id": "EXPORT-TTL-SECONDS",
       "value": 60,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/FileTransferModel.swift",
@@ -236,10 +206,7 @@
       "id": "EXPORT-MAX-ITEMS",
       "value": 32,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/FileTransferModel.swift",
@@ -259,10 +226,7 @@
       "id": "TRUST-PORT",
       "value": 48635,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
@@ -282,10 +246,7 @@
       "id": "TRUST-MAX-DEVICES",
       "value": 16,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
@@ -305,10 +266,7 @@
       "id": "AUDIO-PORT",
       "value": 48636,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/NativeAudioProtocol.swift",
@@ -328,10 +286,7 @@
       "id": "AUDIO-SAMPLE-RATE",
       "value": 48000,
       "kind": "int",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
+      "platforms": ["macos", "windows"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/NativeAudioProtocol.swift",
@@ -349,22 +304,13 @@
     },
     {
       "id": "RECONNECT-BACKOFF",
-      "value": [
-        1,
-        2,
-        4,
-        8,
-        16,
-        30
-      ],
+      "value": [1, 2, 4, 8, 16, 30],
       "kind": "int_list",
-      "platforms": [
-        "macos"
-      ],
+      "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
-          "pattern": "let\\s+delays\\s*:\\s*\\[Int64\\]\\s*=\\s*\\[([0-9,\\s_]+)\\]"
+          "file": "native-engine/macos/Sources/KnotNativePreview/RecoveryStateMachine.swift",
+          "pattern": "static\\s+let\\s+delays\\s*:\\s*\\[Int64\\]\\s*=\\s*\\[([0-9,\\s_]+)\\]"
         }
       },
       "testRefs": [
@@ -376,9 +322,7 @@
       "id": "MEDIA-SILENCE-BUDGET",
       "value": 10,
       "kind": "int",
-      "platforms": [
-        "macos"
-      ],
+      "platforms": ["macos"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
@@ -394,9 +338,7 @@
       "id": "VIDEO-CONTROL-TIMEOUT",
       "value": 30,
       "kind": "int",
-      "platforms": [
-        "macos"
-      ],
+      "platforms": ["macos"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",

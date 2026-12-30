@@ -37,8 +37,16 @@ enum NativeFileDrop {
 /// Delegates hold the revocable file model weakly; closing a session cannot retain its capability.
 @MainActor
 final class NativeFilePromiseOwner: ObservableObject {
-    private var providers: [UUID: NSFilePromiseProvider] = [:]
+    private struct Entry { let provider: NSFilePromiseProvider; let createdAt: ContinuousClock.Instant }
+    private var providers: [UUID: Entry] = [:]
+    private let now: () -> ContinuousClock.Instant
+    private let ttl: Duration
+    init(now: @escaping () -> ContinuousClock.Instant = { .now }, ttl: Duration = .seconds(120)) {
+        self.now = now; self.ttl = ttl
+    }
+    var pendingCount: Int { pruneExpired(); return providers.count }
     func provider(entry: NativeFileEntry, files: FileTransferModel) -> (UUID, NSFilePromiseProvider)? {
+        pruneExpired()
         guard providers.count < 32, !files.isBusy else { return nil }
         let id = UUID()
         let delegate = NativeFilePromiseDelegate(id: id, entry: entry, files: files, owner: self)
@@ -46,10 +54,15 @@ final class NativeFilePromiseOwner: ObservableObject {
         let promisedType = entry.isFolder ? UTType.folder.identifier : type.conforms(to: .data) ? type.identifier : UTType.data.identifier
         let provider = NSFilePromiseProvider(fileType: promisedType, delegate: delegate)
         provider.userInfo = delegate
-        providers[id] = provider
+        providers[id] = Entry(provider: provider, createdAt: now())
         return (id, provider)
     }
     func finish(_ id: UUID) { providers[id] = nil }
+    func reset() { providers.removeAll() }
+    private func pruneExpired() {
+        let current = now()
+        providers = providers.filter { current - $0.value.createdAt < ttl }
+    }
 }
 
 private final class NativeFilePromiseReply: @unchecked Sendable {
@@ -187,6 +200,10 @@ struct NativeFilePanelContent: View {
                 Button(action: chooseFiles) { Label("보내기", systemImage: "square.and.arrow.up") }.buttonStyle(.borderedProminent)
             }.disabled(files.isBusy)
             Divider()
+            if !files.unconfirmedUploads.isEmpty {
+                Text("저장 여부가 확인되지 않은 \(files.unconfirmedUploads.count)개 항목은 중복 복사를 막기 위해 일괄 재시도에서 제외했어요. Windows 공유 폴더를 먼저 확인하세요.")
+                    .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             if files.completedItems > 0 || files.canRetryUploads || files.lastReceivedURL != nil {
                 HStack {
                     Label("완료 \(files.completedItems)개", systemImage: "checkmark.circle").foregroundStyle(.secondary)

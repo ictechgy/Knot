@@ -75,7 +75,6 @@ struct PreviewWindow: View {
                             .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 28)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     }.background(NativeStyle.canvas)
-                        .disabled(model.isAuthorizingSavedDeviceStorage)
                 }
             }
         }.frame(minWidth: 880, minHeight: 620)
@@ -96,7 +95,7 @@ struct PreviewWindow: View {
             }
             .onChange(of: model.active) { _, active in
                 enrollment.cancel()
-                if !active { activeTarget = nil; setFilesVisible(false) }
+                if !active { activeTarget = nil; setFilesVisible(false); filePromises.reset() }
             }
     }
 
@@ -163,17 +162,16 @@ struct PreviewWindow: View {
                         .accessibilityHint("자동 재연결을 멈추고 다른 PC를 선택할 수 있어요.")
                 }.padding(20).nativePanel()
             } else {
-                if model.phase == .failed || model.status == "Choose a viewer label of 1–64 UTF-8 bytes without control characters." { failurePanel }
-                if !model.savedDevices.isEmpty { savedDevicesCard }
-                if let target = reviewedTarget { targetCard(target) }
-                else {
-                    connectionProgress
-                    if let candidate = enrollment.selected { numberCard(candidate) }
+                Group {
+                    if model.phase == .failed || model.status == "Choose a viewer label of 1–64 UTF-8 bytes without control characters." { failurePanel }
+                    if !model.savedDevices.isEmpty { savedDevicesCard }
+                    if let target = reviewedTarget { targetCard(target) }
                     else {
-                        discoveryCard
-                        alternateMethods
+                        connectionProgress
+                        if let candidate = enrollment.selected { numberCard(candidate) }
+                        else { discoveryCard; alternateMethods }
                     }
-                }
+                }.disabled(model.isAuthorizingSavedDeviceStorage)
             }
             DisclosureGroup(isExpanded: $showingOptions) {
                 VStack(alignment: .leading, spacing: 10) {

@@ -13,6 +13,7 @@ final class FileTransferModel: ObservableObject {
     @Published private(set) var currentName: String?
     @Published private(set) var truncated: Bool
     @Published private(set) var unfinishedUploads: [URL] = []
+    @Published private(set) var unconfirmedUploads: [URL] = []
     @Published private(set) var lastReceivedURL: URL?
     @Published private(set) var completedItems = 0
     var canRetryUploads: Bool { !isBusy && client != nil && !unfinishedUploads.isEmpty }
@@ -104,15 +105,23 @@ final class FileTransferModel: ObservableObject {
             let (id, operation, client) = try begin()
             status = "Windows의 ‘\(rootName)’ 폴더로 보내고 있어요…"
             unfinishedUploads = urls
+            unconfirmedUploads = []
             work = Task { [weak self, gate] in
                 defer { gate.end(operation) }
                 var sent = 0
                 do {
-                    for url in urls {
+                    for (index, url) in urls.enumerated() {
                         guard let self, self.generation == id, !Task.isCancelled else { return }
                         self.currentName = url.lastPathComponent
-                        _ = try await client.upload(url: url, operation: operation) { [weak self] bytes, total in
-                            await self?.record(bytes: bytes, total: total, id: id)
+                        do {
+                            _ = try await client.upload(url: url, operation: operation) { [weak self] bytes, total in
+                                await self?.record(bytes: bytes, total: total, id: id)
+                            }
+                        } catch NativeFileError.unconfirmed {
+                            guard self.generation == id, !Task.isCancelled else { return }
+                            self.unconfirmedUploads.append(url)
+                            self.unfinishedUploads = Array(urls.dropFirst(index + 1))
+                            throw NativeFileError.unconfirmed
                         }
                         sent += 1
                         guard self.generation == id, !Task.isCancelled else { return }
@@ -279,8 +288,8 @@ final class FileTransferModel: ObservableObject {
         isBusy = false; progress = nil; currentName = nil; status = NativeFileError.cancelled.message
     }
     func close() {
-        unfinishedUploads = []; lastReceivedURL = nil
-        lifetime = UUID(); exports = [:]; exportNonces = [:]
+        unfinishedUploads = []; unconfirmedUploads = []; lastReceivedURL = nil
+        lifetime = UUID(); exports = [:]; exportNonces = [:]; usedExportIDs = []
         for task in queuedReceives.values { task.cancel() }
         queuedReceives = [:]; receiveTail = nil
         captureWork?.cancel(); captureWork = nil; captureNonce = nil; captureOperation = nil
