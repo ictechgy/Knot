@@ -264,7 +264,7 @@ namespace Knot.NativePreview
         {
             try
             {
-                System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> devices = NativeTrustedDevices.List();
+                var devices = NativeTrustedDevices.List();
                 if (devices.Count == 0)
                 {
                     MessageBox.Show(owner, "등록한 Mac이 없어요. Mac에서 ‘내 PC로 등록’을 선택하고 번호로 연결하세요.", "내 기기");
