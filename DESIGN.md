@@ -1,5 +1,13 @@
 # Design
 
+## Native.20 Hybrid Calm Studio (A) + Device Canvas (B) + Compact Hub (C) & Reconnect Resilience (2026-12-31)
+
+User-approved UI evolution replacing the static 220pt macOS sidebar with a centered **Calm Studio (A)** single-task layout, **Device Canvas (B)** Mac↔Knot↔Windows visual centerpiece on the Home and Reconnect stages, and **Compact Hub (C)** top-right macOS `MenuBarExtra(.window)` popover plus Windows `NotifyIcon` system tray quick hub.
+
+- **Copy decluttering**: Remove defensive disclaimers, redundant progress chrome, and unprompted caveats from primary surfaces. Move technical specs, build version, diagnostics, and settings into an explicit `세부 정보` drawer. Preserve all non-negotiable security disclosures: Windows 8-digit one-use/single-Mac scope, legacy SHA-256 fingerprint comparison and unverified-name cue, certificate mismatch/reset warnings, and always-accessible Stop/Disconnect actions.
+- **Seamless recovery UX**: Display the target PC's actual name on reconnect and connected toolbars, share `NativeRecoveryCanvasView` across backoff wait and connecting overlay to eliminate page-flip flicker, and provide an explicit `지금 다시 시도` action (`SessionModel.retryNow()`).
+- **Sleep/wake resilience**: Windows `HostServer` returns transient `"busy"` on port 48635 while locked (`!pausedDesktopAllowed()`) instead of tearing down registered waiting, keeps display-lock capture failures recoverable, uses `HostPowerMonitor` (`ES_SYSTEM_REQUIRED` + resume/unlock/network hooks) and saturating backoff, and Mac persists authenticated IP changes and detaches compensation revokes from cancelled tasks.
+
 ## Native.18 connected video controls and idle optimization (2026-11-08)
 
 The user requests changing stream resolution, FPS and quality without ending an established connection, and configurable idle optimization. This supersedes the native convenience extension's fixed-dimensions restriction for negotiated native.18 peers only. Follow [native-engine/VIDEO-CONTROL.md](native-engine/VIDEO-CONTROL.md). Keep the Quiet Sidebar, semantic native controls and existing fullscreen behavior. Put **화질** directly in connected controls, with draft settings, one Apply action, actual host-confirmed values and explicit applying/rollback/unsupported states. Hold the last image during a video-only transition; preserve the current authenticated connection, registration, audio and files.

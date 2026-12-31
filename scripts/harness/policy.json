@@ -54,7 +54,7 @@
   "grandfatheredLineCeilings": {
     "native-engine/macos/Tests/KnotNativeCoreTests/SessionRegistrationTests.swift": 770,
     "native-engine/macos/Tests/KnotNativeCoreTests/TransportTests.swift": 653,
-    "native-engine/windows/Program.cs": 807,
+    "native-engine/windows/Program.cs": 805,
     "native-engine/windows/tests/NativeChecks.cs": 960,
     "scripts/check_private_storage.py": 654,
     "scripts/tests/test_build_native_engine.py": 908,

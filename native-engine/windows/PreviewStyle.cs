@@ -37,16 +37,17 @@ namespace Knot.NativePreview
 
     internal static class PreviewStyle
     {
-        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(246, 247, 249); } }
-        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(238, 241, 245); } }
+        // Calm Studio (A) palette: serene slate ink, airy neutral canvas, teal status accent.
+        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(244, 245, 246); } }
+        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(236, 239, 242); } }
         internal static Color Surface { get { return SystemColors.Window; } }
-        internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(31, 41, 55); } }
-        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(100, 112, 130); } }
-        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(221, 226, 234); } }
-        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(37, 99, 235); } }
-        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(226, 235, 253); } }
-        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(173, 45, 55); } }
-        internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(133, 88, 27); } }
+        internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(22, 32, 42); } }
+        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(98, 110, 122); } }
+        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(224, 228, 233); } }
+        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(23, 128, 125); } }
+        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(229, 244, 243); } }
+        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(180, 48, 56); } }
+        internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(154, 96, 24); } }
         internal static Font Type(float size, FontStyle weight, float scale) { return new Font("Segoe UI", size * scale, weight, GraphicsUnit.Point); }
         internal static GraphicsPath Rounded(Rectangle bounds, int radius)
         {
@@ -236,25 +237,88 @@ namespace Knot.NativePreview
             {
                 graphics.PageUnit = GraphicsUnit.Pixel;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                float stroke = Math.Max(0.75f, 2 * geometry.Unit);
-                using (GraphicsPath path = PreviewStyle.Rounded(Rectangle.Round(geometry.Screen), Math.Max(1, (int)Math.Round(7 * geometry.Unit))))
-                using (Brush fill = new SolidBrush(PreviewStyle.AccentWash))
-                using (Pen border = new Pen(PreviewStyle.Accent, stroke))
-                { graphics.FillPath(fill, path); graphics.DrawPath(border, path); }
-                using (Pen pen = new Pen(PreviewStyle.Accent, stroke))
+                // Concept B Device Canvas: Windows PC <-> Knot cord <-> Mac silhouette inside design frame.
+                float u = geometry.Unit;
+                float stroke = Math.Max(0.9f, 1.8f * u);
+                float midY = geometry.Screen.Top + geometry.Screen.Height * 0.5f;
+                RectangleF pc = new RectangleF(geometry.Screen.Left + 4 * u, geometry.Screen.Top + 10 * u, 40 * u, 28 * u);
+                RectangleF mac = new RectangleF(geometry.Screen.Right - 44 * u, geometry.Screen.Top + 12 * u, 40 * u, 24 * u);
+                using (GraphicsPath pcPath = PreviewStyle.Rounded(Rectangle.Round(pc), Math.Max(1, (int)Math.Round(5 * u))))
+                using (GraphicsPath macPath = PreviewStyle.Rounded(Rectangle.Round(mac), Math.Max(1, (int)Math.Round(5 * u))))
+                using (Brush wash = new SolidBrush(PreviewStyle.AccentWash))
+                using (Brush surf = new SolidBrush(PreviewStyle.Surface))
+                using (Pen accentPen = new Pen(PreviewStyle.Accent, stroke))
+                using (Pen inkPen = new Pen(PreviewStyle.Ink, stroke))
                 {
-                    graphics.DrawLine(pen, geometry.StemTop, geometry.StemBottom);
-                    graphics.DrawLine(pen, geometry.BaseLeft, geometry.BaseRight);
+                    graphics.FillPath(wash, pcPath); graphics.DrawPath(accentPen, pcPath);
+                    graphics.DrawLine(accentPen, pc.Left + pc.Width * 0.5f, pc.Bottom, pc.Left + pc.Width * 0.5f, pc.Bottom + 6 * u);
+                    graphics.DrawLine(accentPen, pc.Left + pc.Width * 0.3f, pc.Bottom + 6 * u, pc.Left + pc.Width * 0.7f, pc.Bottom + 6 * u);
+                    graphics.FillPath(surf, macPath); graphics.DrawPath(inkPen, macPath);
+                    graphics.DrawLine(inkPen, mac.Left - 3 * u, mac.Bottom + 3 * u, mac.Right + 3 * u, mac.Bottom + 3 * u);
+                    graphics.DrawBezier(accentPen,
+                        new PointF(pc.Right + 3 * u, midY - 6 * u),
+                        new PointF(pc.Right + 14 * u, midY - 14 * u),
+                        new PointF(mac.Left - 14 * u, midY + 2 * u),
+                        new PointF(mac.Left - 3 * u, midY - 6 * u));
+                    float knotR = 4.5f * u;
+                    float kx = (pc.Right + mac.Left) * 0.5f;
+                    float ky = midY - 6 * u;
+                    graphics.FillEllipse(surf, kx - knotR, ky - knotR, knotR * 2, knotR * 2);
+                    graphics.DrawEllipse(accentPen, kx - knotR, ky - knotR, knotR * 2, knotR * 2);
                 }
-                RectangleF interior = geometry.Screen;
-                interior.Inflate(-stroke, -stroke);
-                graphics.SetClip(interior, CombineMode.Intersect);
-                using (Brush pane = new SolidBrush(PreviewStyle.Accent))
-                    for (int row = 0; row < 2; ++row)
-                        for (int column = 0; column < 2; ++column)
-                            graphics.FillRectangle(pane, geometry.Pane(column, row));
             }
             finally { graphics.Restore(saved); }
+        }
+    }
+
+    /// Concept C Windows System Tray quick hub: status tooltip, 1-click open/start/stop/devices.
+    internal sealed class HostTrayIcon : IDisposable
+    {
+        private readonly NotifyIcon notify;
+        private readonly ContextMenuStrip menu;
+        private readonly ToolStripMenuItem statusItem, toggleShareItem;
+        private bool disposed;
+
+        internal HostTrayIcon(Icon icon, Action onOpen, Action onStart, Action onStop, Action onManageDevices, Action onExit)
+        {
+            menu = new ContextMenuStrip();
+            statusItem = new ToolStripMenuItem("Knot · 공유 꺼짐") { Enabled = false };
+            ToolStripMenuItem openItem = new ToolStripMenuItem("Knot 열기");
+            openItem.Click += delegate { if (onOpen != null) onOpen(); };
+            toggleShareItem = new ToolStripMenuItem("화면 공유 시작");
+            toggleShareItem.Click += delegate
+            {
+                if (toggleShareItem.Tag as string == "stop") { if (onStop != null) onStop(); }
+                else { if (onStart != null) onStart(); }
+            };
+            ToolStripMenuItem devicesItem = new ToolStripMenuItem("등록한 Mac 관리");
+            devicesItem.Click += delegate { if (onManageDevices != null) onManageDevices(); };
+            ToolStripMenuItem exitItem = new ToolStripMenuItem("종료");
+            exitItem.Click += delegate { if (onExit != null) onExit(); };
+            menu.Items.AddRange(new ToolStripItem[] { statusItem, new ToolStripSeparator(), openItem, toggleShareItem, devicesItem, new ToolStripSeparator(), exitItem });
+            notify = new NotifyIcon { Icon = icon, Text = "Knot · 공유 꺼짐", ContextMenuStrip = menu, Visible = icon != null };
+            notify.DoubleClick += delegate { if (onOpen != null) onOpen(); };
+        }
+
+        internal void UpdateState(HostViewPhase phase, bool runPresent)
+        {
+            if (disposed) return;
+            string label = phase == HostViewPhase.Sharing ? "Knot · Mac 연결됨"
+                : phase == HostViewPhase.RegisteredWaiting ? "Knot · 등록된 Mac 대기"
+                : phase == HostViewPhase.Invitation ? "Knot · 번호 연결 대기"
+                : runPresent ? "Knot · 연결 준비 중" : "Knot · 공유 꺼짐";
+            statusItem.Text = label;
+            notify.Text = label;
+            toggleShareItem.Text = runPresent ? "공유 중지" : "화면 공유 시작";
+            toggleShareItem.Tag = runPresent ? "stop" : "start";
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            try { notify.Visible = false; notify.Dispose(); } catch { }
+            try { menu.Dispose(); } catch { }
         }
     }
 

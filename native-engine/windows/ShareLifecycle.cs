@@ -53,7 +53,7 @@ namespace Knot.NativePreview
             if (!string.IsNullOrEmpty(preferredName))
             {
                 for (int i = 0; i < choices.Count; ++i)
-                    if (string.Equals(choices[i].Name, preferredName, StringComparison.OrdinalIgnoreCase)) return i;
+                    if (string.Equals(choices[i].FriendlyName, preferredName, StringComparison.OrdinalIgnoreCase)) return i;
             }
             return 0;
         }

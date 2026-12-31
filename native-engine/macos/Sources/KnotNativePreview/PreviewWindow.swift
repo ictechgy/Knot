@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import SwiftUI
 import KnotNativeCore
@@ -19,6 +20,7 @@ struct PreviewWindow: View {
     @State private var showingLegacy = false
     @State private var showingAlternatives = false
     @State private var showingFiles = false
+    @State private var addingNewPC = false
     @StateObject private var filePromises = NativeFilePromiseOwner()
     @FocusState private var codeFocused: Bool
     @State private var activeTarget: NativeTarget?
@@ -31,6 +33,7 @@ struct PreviewWindow: View {
         _windowState = StateObject(wrappedValue: windowState ?? NativeWindowState())
         _enrollment = StateObject(wrappedValue: enrollment ?? EnrollmentModel())
         _showingAlternatives = State(initialValue: initialManualAddress)
+        _addingNewPC = State(initialValue: initialManualAddress || (enrollment?.selected != nil) || !(enrollment?.candidates.isEmpty ?? true))
         self.simulatedDesktop = simulatedDesktop
         self.simulatedFullscreen = simulatedFullscreen
         self.simulatedFiles = simulatedFiles
@@ -51,84 +54,86 @@ struct PreviewWindow: View {
         guard let value = model.invitation else { return nil }
         return NativeTarget(address: value.address, port: value.port, pin: value.certificateSHA256)
     }
+    private var currentRemoteName: String {
+        model.selectedTrustedDevice?.name ?? enrollment.selected?.name ?? activeTarget?.address ?? "Windows PC"
+    }
+
     var body: some View {
         Group {
             if model.active { session }
             else {
-                HStack(spacing: 0) {
-                    NativeSidebarView(
-                        versionText: model.diagnostics.buildIdentity.version ?? "빌드 정보 없음",
-                        diagnosticVersion: model.diagnostics.buildIdentity.diagnosticValue,
-                        showingHelp: $showingHelp)
+                VStack(spacing: 0) {
+                    topBar
                     Divider()
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 24) {
-                            if showingHelp { NativeHelpPageView(onBack: { showingHelp = false }) }
-                            else { connectionPage }
-                        }.frame(maxWidth: 760, alignment: .leading)
-                            .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 28)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }.background(NativeStyle.canvas)
-                }
+                        VStack(spacing: 18) {
+                            if showingHelp {
+                                NativeHelpPageView(
+                                    versionText: model.diagnostics.buildIdentity.version ?? "빌드 정보 없음",
+                                    onBack: { showingHelp = false }
+                                )
+                            } else {
+                                connectionPage
+                            }
+                        }
+                        .frame(maxWidth: showingHelp ? 600 : 500)
+                        .padding(.horizontal, 28).padding(.vertical, 28)
+                        .frame(maxWidth: .infinity)
+                    }
+                }.background(NativeStyle.canvas)
             }
-        }.frame(minWidth: 880, minHeight: 620)
-            .background(NativeStyle.canvas)
-            .background(NativeWindowProbe(state: windowState))
-            .tint(.blue)
-            .onChange(of: windowState.isFullscreen) { _, _ in
-                model.showFullscreenControls = false; model.releaseInput()
-            }
-            .onAppear { windowState.bindSession(model, enrollment: enrollment); if showingFiles { model.setFileUIInputSuspended(true) } }
-            .onDisappear { enrollment.cancel(); secret = "" }
-            .onChange(of: enrollment.selectedID) { _, selected in
-                codeFocused = selected != nil
-            }
-            .onChange(of: model.savedDeviceStorageMessage) { _, _ in storageWarningDismissed = false }
-            .onChange(of: model.isSystemSleeping) { _, sleeping in
-                if sleeping, enrollment.busy { enrollment.interrupt(.sleep) }
-            }
-            .onChange(of: model.active) { _, active in
-                enrollment.cancel()
-                if !active { activeTarget = nil; setFilesVisible(false); filePromises.reset() }
-            }
+        }
+        .frame(minWidth: 880, minHeight: 620)
+        .background(NativeStyle.canvas)
+        .background(NativeWindowProbe(state: windowState))
+        .tint(NativeStyle.teal)
+        .onChange(of: windowState.isFullscreen) { _, _ in
+            model.showFullscreenControls = false; model.releaseInput()
+        }
+        .onAppear { windowState.bindSession(model, enrollment: enrollment); if showingFiles { model.setFileUIInputSuspended(true) } }
+        .onDisappear { enrollment.cancel(); secret = "" }
+        .onChange(of: enrollment.selectedID) { _, selected in codeFocused = selected != nil }
+        .onChange(of: model.savedDeviceStorageMessage) { _, _ in storageWarningDismissed = false }
+        .onChange(of: model.isSystemSleeping) { _, sleeping in if sleeping, enrollment.busy { enrollment.interrupt(.sleep) } }
+        .onChange(of: model.active) { _, active in
+            enrollment.cancel()
+            if !active { activeTarget = nil; setFilesVisible(false); filePromises.reset() }
+        }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            NativeBrandMark(size: 26)
+            Text("Knot").font(.system(size: 16, weight: .bold)).foregroundStyle(NativeStyle.ink)
+            Spacer()
+            Button(showingHelp ? "연결 화면" : "안내") { showingHelp.toggle() }
+                .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+            Button { showingOptions.toggle() } label: {
+                Label("세부 정보", systemImage: "slider.horizontal.3").font(.system(size: 12.5, weight: .medium))
+            }.buttonStyle(NativeQuietButtonStyle()).disabled(enrollment.busy)
+        }
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .background(NativeStyle.surface)
     }
 
     private var connectionPage: some View {
         Group {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("Windows에 연결").font(.system(size: 28, weight: .bold))
-                    Text("이 Mac에서 Windows의 화면과 키보드를 사용해요.")
-                        .font(.system(size: 14)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 16)
-                NativeStatusChip(title: phaseTitle,
-                    symbol: model.phase == .failed || enrollment.phase == .failed ? "exclamationmark.circle" : enrollment.busy ? "clock" : "circle",
-                    tint: model.phase == .failed || enrollment.phase == .failed ? .orange : .secondary)
-            }
             savedDeviceStorageWarning
             if model.hasPendingReconnect {
-                VStack(alignment: .leading, spacing: 14) {
-                    Label("등록된 PC에 다시 연결해요", systemImage: "arrow.clockwise").font(.headline)
-                    Text(model.status).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button("재연결 취소") { enrollment.cancel(); model.disconnect() }
-                        .buttonStyle(.bordered)
-                        .accessibilityHint("자동 재연결을 멈추고 다른 PC를 선택할 수 있어요.")
-                }.padding(20).nativePanel()
+                NativeRecoveryCanvasView(
+                    localName: model.viewerLabel,
+                    remoteName: currentRemoteName,
+                    title: phaseTitle,
+                    detail: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod),
+                    mood: .reconnecting,
+                    nextRetryAt: model.nextReconnectAt,
+                    onRetry: model.isSystemSleeping ? nil : { model.retryNow() },
+                    onCancel: { enrollment.cancel(); model.disconnect() }
+                )
             } else {
                 Group {
                     if model.phase == .failed || model.status == "Choose a viewer label of 1–64 UTF-8 bytes without control characters." {
                         NativeFailurePanel(message: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod))
-                    }
-                    if !model.savedDevices.isEmpty {
-                        NativeSavedDevicesCard(
-                            devices: model.savedDevices,
-                            onConnect: { id in
-                                guard !model.active, !model.isSystemSleeping else { return }
-                                enrollment.cancel(); model.connectSaved(id)
-                            },
-                            onForget: { model.forgetSaved($0) }
-                        )
                     }
                     if let target = reviewedTarget {
                         NativeTargetReviewCard(
@@ -136,55 +141,62 @@ struct PreviewWindow: View {
                             onClear: { model.invitation = nil },
                             onConnect: { connectReviewedTarget(target) }
                         )
+                    } else if let candidate = enrollment.selected {
+                        NativeEnrollmentNumberCard(
+                            enrollment: enrollment, candidate: candidate, rememberThisPC: $model.rememberThisPC,
+                            codeFocused: $codeFocused,
+                            onChangePC: { codeFocused = false; enrollment.changePC() },
+                            onConnect: connectNumber
+                        )
+                    } else if !model.savedDevices.isEmpty && !addingNewPC && !showingAlternatives {
+                        NativeSavedDevicesCard(
+                            localName: model.viewerLabel,
+                            devices: model.savedDevices,
+                            onConnect: { id in
+                                guard !model.active, !model.isSystemSleeping else { return }
+                                enrollment.cancel(); model.connectSaved(id)
+                            },
+                            onForget: { model.forgetSaved($0) },
+                            onAddNew: { addingNewPC = true }
+                        )
                     } else {
-                        NativeConnectionProgressBar(step: NativePreviewPresentation.connectionStep(
-                            hasSelected: enrollment.selected != nil,
-                            hasCandidates: !enrollment.candidates.isEmpty))
-                        if let candidate = enrollment.selected {
-                            NativeEnrollmentNumberCard(
-                                enrollment: enrollment, candidate: candidate, rememberThisPC: $model.rememberThisPC,
-                                codeFocused: $codeFocused,
-                                onChangePC: { codeFocused = false; enrollment.changePC() },
-                                onConnect: connectNumber
-                            )
-                        } else {
-                            NativeDiscoveryCard(
-                                enrollment: enrollment, discoveryTitle: discoveryTitle,
-                                onSelect: { candidate in
-                                    guard !model.active, !model.isSystemSleeping else { return }
-                                    model.prepareForNewTarget()
-                                    secret = ""; model.invitation = nil; activeTarget = nil
-                                    enrollment.select(candidate.id)
-                                },
-                                onFind: { findPC() },
-                                onShowHelp: { showingHelp = true }
-                            )
-                            alternateMethods
-                        }
+                        NativeDiscoveryCard(
+                            localName: model.viewerLabel,
+                            enrollment: enrollment,
+                            discoveryTitle: discoveryTitle,
+                            showBackToSaved: !model.savedDevices.isEmpty,
+                            onBackToSaved: { addingNewPC = false; showingAlternatives = false },
+                            onSelect: { candidate in
+                                guard !model.active, !model.isSystemSleeping else { return }
+                                model.prepareForNewTarget()
+                                secret = ""; model.invitation = nil; activeTarget = nil
+                                enrollment.select(candidate.id)
+                            },
+                            onFind: { findPC() },
+                            onShowHelp: { showingHelp = true }
+                        )
+                        alternateMethods
                     }
                 }.disabled(model.isAuthorizingSavedDeviceStorage)
             }
-            DisclosureGroup(isExpanded: $showingOptions) {
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField("Windows에 표시할 Mac 이름", text: $model.viewerLabel).textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Windows에 표시할 Mac 이름")
-                    Text("이 이름은 연결 요청의 참고 정보예요. 확인된 기기 신원을 뜻하지 않아요.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                    Toggle("등록 기기의 일시적인 끊김 자동 복구", isOn: $model.autoReconnect)
-                    Text(model.diagnostics.buildIdentity.displayText)
-                        .font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
-                    Divider()
-                    NativeIdleVideoSettings(minutes: $model.idleVideoMinutes, backgroundOnly: $model.idleVideoBackgroundOnly,
-                        onInteraction: { model.acceptedLocalInteraction() })
-                    Text("빠른 화면 전환 · Control+Option+Command+B").font(.system(size: 12)).foregroundStyle(.secondary)
-                    if let updates { NativeUpdatesView(updates: updates, beforeExit: { model.prepareForUpdate() }) }
-                }.padding(.top, 12)
-            } label: { Label("연결 설정 · 내 Mac 이름", systemImage: "laptopcomputer").font(.system(size: 13)) }
-                .disabled(enrollment.busy).padding(16).nativePanel()
-            NativeConnectionDiagnosticsView(diagnostics: model.diagnostics)
-            Text("미리보기 · Windows 11 SDR 기본 화면 → Apple Silicon Mac")
-                .font(.system(size: 11)).foregroundStyle(.tertiary)
+            if showingOptions { detailsDrawer }
         }
+    }
+
+    private var detailsDrawer: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("세부 정보").font(.system(size: 14, weight: .semibold))
+            TextField("Windows에 표시할 Mac 이름", text: $model.viewerLabel).textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Windows에 표시할 Mac 이름")
+            Toggle("끊기면 자동으로 다시 연결", isOn: $model.autoReconnect).font(.system(size: 13))
+            Divider()
+            NativeIdleVideoSettings(minutes: $model.idleVideoMinutes, backgroundOnly: $model.idleVideoBackgroundOnly,
+                onInteraction: { model.acceptedLocalInteraction() })
+            if let updates { NativeUpdatesView(updates: updates, beforeExit: { model.prepareForUpdate() }) }
+            NativeConnectionDiagnosticsView(diagnostics: model.diagnostics)
+            Text(model.diagnostics.buildIdentity.displayText)
+                .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
+        }.padding(20).nativePanel()
     }
 
     @ViewBuilder private var savedDeviceStorageWarning: some View {
@@ -201,11 +213,11 @@ struct PreviewWindow: View {
         if model.savedDeviceStorageMessage != nil, !storageWarningDismissed {
             HStack(spacing: 8) {
                 Button { model.releaseInput(); showingStorageWarning = true } label: {
-                    Label(model.isAuthorizingSavedDeviceStorage ? "키체인 접근 확인 중…" : "자동 재연결 등록 확인",
+                    Label(model.isAuthorizingSavedDeviceStorage ? "키체인 확인 중…" : "저장 확인 필요",
                           systemImage: "exclamationmark.triangle")
                 }.buttonStyle(.plain)
                     .popover(isPresented: $showingStorageWarning) {
-                        savedDeviceStorageWarning.frame(width: 430).padding(12)
+                        savedDeviceStorageWarning.frame(width: 420).padding(12)
                     }
                 Button { storageWarningDismissed = true; showingStorageWarning = false } label: {
                     Image(systemName: "xmark")
@@ -223,26 +235,22 @@ struct PreviewWindow: View {
 
     private var alternateMethods: some View {
         DisclosureGroup(isExpanded: $showingAlternatives) {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("LAN / Tailscale 주소로 PC 찾기", systemImage: "network").font(.system(size: 13, weight: .medium))
-                    Text("주변 검색은 같은 네트워크에서 동작해요. Windows 공유 화면의 LAN/Tailscale IPv4 주소로도 찾을 수 있어요. 찾은 PC를 선택한 뒤 번호를 입력하세요.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                    HStack {
-                        TextField("192.168.x.x 또는 100.x.x.x", text: $enrollment.manualAddress)
-                            .textFieldStyle(.roundedBorder).accessibilityLabel("Windows의 LAN 또는 Tailscale IPv4 주소")
-                            .onSubmit { findPC(manual: true) }
-                        Button("주소로 찾기") { findPC(manual: true) }.disabled(enrollment.busy)
-                    }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    TextField("PC 주소 (예: 192.168.0.10)", text: $enrollment.manualAddress)
+                        .textFieldStyle(.roundedBorder).accessibilityLabel("Windows의 LAN 또는 Tailscale IPv4 주소")
+                        .onSubmit { findPC(manual: true) }
+                    Button("주소로 찾기") { findPC(manual: true) }.buttonStyle(NativeQuietButtonStyle()).disabled(enrollment.busy)
                 }
                 Divider()
                 DisclosureGroup(isExpanded: $showingLegacy) {
-                    NativeInvitationInputCard(secret: $secret, onReview: review).padding(.top, 12)
-                } label: { Label("긴 연결 코드 · 호환 모드", systemImage: "link").font(.system(size: 13)) }
-            }.padding(.top, 14)
-        } label: { Label("다른 연결 방법", systemImage: "ellipsis.circle").font(.system(size: 13)) }
+                    NativeInvitationInputCard(secret: $secret, onReview: review).padding(.top, 10)
+                } label: { Label("긴 연결 코드 · 호환 모드", systemImage: "link").font(.system(size: 12.5)) }
+            }.padding(.top, 12)
+        } label: { Label("주소로 찾기 · 다른 방법", systemImage: "network").font(.system(size: 13)) }
             .disabled(enrollment.busy).padding(16).nativePanel()
     }
+
     private func findPC(manual: Bool = false) {
         guard !model.active, !model.isSystemSleeping else { return }
         model.prepareForNewTarget()
@@ -255,8 +263,7 @@ struct PreviewWindow: View {
         guard Invitation.validViewerLabel(model.viewerLabel) else {
             enrollment.code = ""; model.status = "Choose a viewer label of 1–64 UTF-8 bytes without control characters."; showingOptions = true; return
         }
-        codeFocused = false
-        secret = ""; model.invitation = nil
+        codeFocused = false; secret = ""; model.invitation = nil
         enrollment.connect(name: model.viewerLabel) { result in
             guard !model.active, !model.isSystemSleeping else {
                 enrollment.interrupt(model.isSystemSleeping ? .sleep : .anotherConnection, authenticated: true); return
@@ -267,17 +274,12 @@ struct PreviewWindow: View {
             model.connectAuthenticated(result)
         }
     }
-
     private func connectReviewedTarget(_ target: NativeTarget) {
         guard !model.active, !model.isSystemSleeping else { return }
         guard Invitation.validViewerLabel(model.viewerLabel) else {
-            model.status = "Choose a viewer label of 1–64 UTF-8 bytes without control characters."
-            showingOptions = true
-            return
+            model.status = "Choose a viewer label of 1–64 UTF-8 bytes without control characters."; showingOptions = true; return
         }
-        enrollment.cancel(); secret = ""
-        activeTarget = target
-        model.connect()
+        enrollment.cancel(); secret = ""; activeTarget = target; model.connect()
     }
 
     private var immersive: Bool { simulatedFullscreen ?? windowState.isFullscreen }
@@ -287,8 +289,7 @@ struct PreviewWindow: View {
                 .frame(height: immersive ? 0 : nil).clipped()
                 .allowsHitTesting(!immersive).accessibilityHidden(immersive)
             Divider().frame(height: immersive ? 0 : nil).clipped()
-            // This sibling position and identity stay stable for all active
-            // phases and fullscreen changes. Chrome overlays never reparent it.
+            // Stable sibling identity across active phases and fullscreen transitions.
             Group {
                 if let simulatedDesktop { simulatedDesktop }
                 else { NativeDesktop(model: model, onFilesDropped: { setFilesVisible(true) }, inputSuspended: showingFiles) }
@@ -300,27 +301,29 @@ struct PreviewWindow: View {
                 }
                 .overlay {
                     if model.phase != .streaming {
-                        VStack(spacing: 16) {
-                            ProgressView().controlSize(.regular)
-                            Text(phaseTitle).font(.system(size: 18, weight: .semibold))
-                            Text(NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod)).font(.system(size: 13)).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center).frame(maxWidth: 380)
-                        }.padding(28).frame(maxWidth: 460).nativePanel().padding(24).allowsHitTesting(false)
+                        ZStack {
+                            NativeStyle.canvas.opacity(0.96)
+                            NativeRecoveryCanvasView(
+                                localName: model.viewerLabel,
+                                remoteName: currentRemoteName,
+                                title: phaseTitle,
+                                detail: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod),
+                                mood: .connecting,
+                                nextRetryAt: nil
+                            )
+                        }.allowsHitTesting(false)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
                     sessionStorageWarningControl.padding(.horizontal, 12)
-                        .padding(.top, immersive && model.showFullscreenControls ? 164 : 12)
+                        .padding(.top, immersive && model.showFullscreenControls ? 140 : 12)
                 }
                 .overlay(alignment: .bottom) {
-                    VStack(spacing: 10) {
-                        if model.phase == .streaming, model.inputRecovery {
-                            Label(NativeCopy.status(model.status), systemImage: "cursorarrow.click")
-                                .font(.system(size: 13)).multilineTextAlignment(.center)
-                                .frame(maxWidth: 620).padding(.horizontal, 16).padding(.vertical, 12)
-                                .nativePanel().allowsHitTesting(false)
-                        }
-                    }.padding(18)
+                    if model.phase == .streaming, model.inputRecovery {
+                        Label("화면을 클릭하면 다시 입력돼요", systemImage: "cursorarrow.click")
+                            .font(.system(size: 13)).padding(.horizontal, 16).padding(.vertical, 10)
+                            .nativePanel().padding(18).allowsHitTesting(false)
+                    }
                 }
             Divider().frame(height: immersive ? 0 : nil).clipped()
             keyboardBar
@@ -335,10 +338,8 @@ struct PreviewWindow: View {
                         VStack(spacing: 0) { sessionToolbar; Divider(); keyboardBar }
                             .nativePanel().padding(.horizontal, 16).padding(.top, 12)
                     }
-                    Button {
-                        windowState.toggleFullscreenControls(for: model)
-                    } label: {
-                        Label(model.showFullscreenControls ? "연결 제어 접기" : "연결 제어", systemImage: "slider.horizontal.3")
+                    Button { windowState.toggleFullscreenControls(for: model) } label: {
+                        Label(model.showFullscreenControls ? "제어 접기" : "연결 제어", systemImage: "slider.horizontal.3")
                             .font(.system(size: 12, weight: .medium)).padding(.horizontal, 14).padding(.vertical, 7)
                     }.buttonStyle(.plain).nativePanel().padding(.top, 5)
                         .help("연결 제어 보기/접기 · Control+Option+Command+K")
@@ -348,38 +349,35 @@ struct PreviewWindow: View {
         .overlay {
             if showingFiles {
                 ZStack {
-                    Color.black.opacity(0.18).onTapGesture { setFilesVisible(false) }
+                    Color.black.opacity(0.22).onTapGesture { setFilesVisible(false) }
                     if let files = simulatedFiles ?? model.files {
                         NativeFilePanel(files: files, owner: filePromises, beforeAction: { model.releaseInput(); model.acceptedLocalInteraction() }, close: { setFilesVisible(false) })
                             .frame(maxWidth: 520, maxHeight: 540).padding(24)
                     } else {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Label("파일 공유를 사용할 수 없어요", systemImage: "folder.badge.questionmark").font(.headline)
-                            Text("Windows에서 파일·폴더 송수신과 공유 폴더를 확인한 뒤 다시 공유해주세요. 폴더를 준비하지 못했거나 파일 공유가 꺼져 있을 수 있어요. 두 앱 모두 최신 버전으로 업데이트해주세요.")
+                        VStack(alignment: .leading, spacing: 14) {
+                            Label("파일 주고받기가 꺼져 있어요", systemImage: "folder.badge.questionmark").font(.headline)
+                            Text("Windows에서 공유를 멈추고 파일 주고받기를 켠 뒤 다시 시작하세요.")
                                 .font(.system(size: 13)).foregroundStyle(.secondary)
-                            Button("닫기") { setFilesVisible(false) }
-                        }.padding(24).frame(maxWidth: 440).nativePanel().padding(24)
+                            Button("닫기") { setFilesVisible(false) }.buttonStyle(NativeQuietButtonStyle())
+                        }.padding(24).frame(maxWidth: 420).nativePanel().padding(24)
                     }
                 }
             }
         }
     }
+
     private var sessionToolbar: some View {
         HStack(spacing: 12) {
-            NativeBrandMark(size: 28)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Windows 데스크톱").font(.system(size: 14, weight: .semibold))
-                Text(activeTarget?.address ?? "이번 연결").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            NativeBrandMark(size: 24)
+            HStack(spacing: 8) {
+                Circle().fill(model.phase == .streaming ? NativeStyle.teal : Color.orange).frame(width: 8, height: 8)
+                Text(verbatim: currentRemoteName).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
             Spacer()
-            if model.phase == .streaming {
-                Text(verbatim: "\(Int(model.videoSize.width))×\(Int(model.videoSize.height))")
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-            }
             if model.phase == .streaming, let video = simulatedVideo ?? model.videoControl {
                 NativeVideoConnectionChip(video: video)
             } else {
-                NativeStatusChip(title: phaseTitle, symbol: model.phase == .streaming ? "display" : "clock", tint: model.phase == .streaming ? .blue : .secondary)
+                NativeStatusChip(title: phaseTitle, symbol: model.phase == .streaming ? "display" : "clock", tint: model.phase == .streaming ? NativeStyle.teal : .secondary)
             }
             if let video = simulatedVideo ?? model.videoControl {
                 NativeVideoControlsButton(video: video, quality: model.quality, idleMinutes: $model.idleVideoMinutes,
@@ -387,7 +385,7 @@ struct PreviewWindow: View {
                     .disabled(model.phase != .streaming)
             } else if let quality = model.quality {
                 Menu { NativeQualityActions(quality: quality) } label: { Label("화질", systemImage: "slider.horizontal.3") }
-                    .help("이 연결에서는 해상도 변경과 영상 절전을 사용할 수 없어요. 두 앱의 버전과 Windows 미디어 지원을 확인하세요.")
+                    .help("이 PC에서는 화질을 바꿀 수 없어요.")
             }
             Button {
                 setFilesVisible(true)
@@ -397,19 +395,19 @@ struct PreviewWindow: View {
                 Label(immersive ? "전체 화면 나가기" : "전체 화면", systemImage: "arrow.up.left.and.arrow.down.right")
             }.labelStyle(.iconOnly).help(immersive ? "전체 화면 나가기" : "전체 화면")
                 .disabled(!immersive && model.phase != .streaming)
-            Button("연결 종료") { model.disconnect() }.buttonStyle(.bordered)
-        }.padding(.horizontal, 20).padding(.vertical, 14).background(NativeStyle.surface)
+            Button("연결 종료") { model.disconnect() }.buttonStyle(NativeQuietButtonStyle())
+        }.padding(.horizontal, 18).padding(.vertical, 10).background(NativeStyle.surface)
     }
+
     private var keyboardBar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 16) {
             Menu {
                 Picker("키보드 입력", selection: $model.textMode) {
                     Text("Mac 입력기 · 기본").tag(true)
                     Text("물리 키보드 · 호환 모드").tag(false)
                 }
-                Text("한/영은 이 Mac의 Caps Lock 등 전환키를 사용해요.")
             } label: {
-                Label(model.textMode ? "Mac 입력기 · Caps Lock 한/영" : "물리 키보드", systemImage: "keyboard")
+                Label(model.textMode ? "Mac 입력기" : "물리 키보드", systemImage: "keyboard")
             }.menuStyle(.borderlessButton).fixedSize()
                 .onChange(of: model.textMode) { _, _ in model.releaseInput(); model.acceptedLocalInteraction() }
             Menu {
@@ -420,14 +418,13 @@ struct PreviewWindow: View {
                 NativeAudioControls(audio: audio, beforeAction: { model.releaseInput(); model.acceptedLocalInteraction() })
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod)).font(.system(size: 12)).foregroundStyle(.secondary)
-                    .lineLimit(2).textSelection(.enabled)
-                Text("화면 클릭으로 입력 · Control + 방향키로 Mac 공간 이동")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            if model.displayBehind || model.phase != .streaming {
+                Text(NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             }
-        }.font(.system(size: 12)).padding(.horizontal, 20).padding(.vertical, 12).background(NativeStyle.surface)
+        }.font(.system(size: 12)).padding(.horizontal, 18).padding(.vertical, 8).background(NativeStyle.surface)
     }
+
     private func setFilesVisible(_ value: Bool) {
         model.setFileUIInputSuspended(value)
         showingFiles = value

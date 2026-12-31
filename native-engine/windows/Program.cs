@@ -75,7 +75,7 @@ namespace Knot.NativePreview
         // value so hidden pages do not repeatedly invalidate WinForms layout.
         private readonly Dictionary<Control, bool> localVisibility = new Dictionary<Control, bool>();
         private readonly HostSessionController session;
-        private HostPowerMonitor powerMonitor;
+        private HostPowerMonitor powerMonitor; private HostTrayIcon trayIcon;
         private readonly Timer lifecycleTimer = new Timer();
         private Icon ownedIcon;
         private KnotBrandMark brandMark, compactBrandMark;
@@ -144,7 +144,7 @@ namespace Knot.NativePreview
             compactNavigation = BuildCompactNavigation(); SetViewVisible(compactNavigation, false); header.Controls.Add(compactNavigation);
             headerTitle = MakeLabel("Windows 화면 공유", 24, FontStyle.Bold); headerTitle.Margin = new Padding(0, 0, 0, P(8));
             header.Controls.Add(headerTitle);
-            headerSubtitle = MakeLabel("이 PC를 Mac에서 사용하기 · 계정 없이 3단계로 연결", 10.5f, FontStyle.Regular); header.Controls.Add(headerSubtitle);
+            headerSubtitle = MakeLabel("Mac에서 이 Windows 화면과 입력을 바로 사용하세요.", 10.5f, FontStyle.Regular); header.Controls.Add(headerSubtitle);
             badge = MakeLabel("공유 전", 9, FontStyle.Bold); badge.ForeColor = PreviewStyle.Muted;
             badge.Margin = new Padding(0, P(12), 0, 0); header.Controls.Add(badge);
             main.Controls.Add(header);
@@ -182,7 +182,7 @@ namespace Knot.NativePreview
             requestPanel = Column(); requestPanel.Dock = DockStyle.Top;
             requestName = MakeLabel("", 13, FontStyle.Bold); requestName.Margin = new Padding(0, 0, 0, P(4));
             requestAddress = MakeLabel("", 10.5f, FontStyle.Regular); requestAddress.Margin = new Padding(0, 0, 0, P(6));
-            requestWarning = MakeLabel("요청자가 보낸 이름이에요. 신원이 확인된 기기는 아니에요.", 9, FontStyle.Regular);
+            requestWarning = MakeLabel("Mac이 보낸 이름이에요. 아래 인증서 지문을 확인하세요.", 9, FontStyle.Regular);
             requestWarning.Margin = new Padding(0, 0, 0, P(18));
             requestPanel.Controls.Add(requestName); requestPanel.Controls.Add(requestAddress); requestPanel.Controls.Add(requestWarning);
             taskCard.Content.Controls.Add(requestPanel);
@@ -234,7 +234,7 @@ namespace Knot.NativePreview
             SetOwnedFont(qualityProfiles, PreviewStyle.Type(10, FontStyle.Regular, scale));
             qualityProfiles.Items.AddRange(new object[] { MediaQualityProfile.Sharp4K, MediaQualityProfile.Smooth4K, MediaQualityProfile.Compatible1080 });
             qualityProfiles.SelectedIndex = 0; qualityCard.Content.Controls.Add(qualityProfiles);
-            Label qualityHint = MakeLabel("공유를 시작할 화질이에요. 연결한 Mac에서 최대 4K · 60fps · 40Mbps까지 바꿀 수 있어요. 원본보다 확대하지 않으며 GPU 지원이 필요해요.", 9, FontStyle.Regular);
+            Label qualityHint = MakeLabel("연결한 Mac에서 최대 4K · 60fps까지 바꿀 수 있어요.", 9, FontStyle.Regular);
             qualityHint.Margin = new Padding(0, P(10), 0, 0); qualityCard.Content.Controls.Add(qualityHint);
 
             networkCard = new PreviewCard(scale); networkCard.Dock = DockStyle.Top; body.Controls.Add(networkCard);
@@ -293,6 +293,7 @@ namespace Knot.NativePreview
                 BindActions(); qualityProfiles.SelectedIndex = NativePreferences.Quality;
                 session.LoadCertificateRequirements();
                 powerMonitor = new HostPowerMonitor(delegate { OnUi(delegate { session.OnEnvironmentRecovered(advertisedName, PrepareAudioForStart, RefreshSelectedAdapter, delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; }, delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; }); }); });
+                trayIcon = new HostTrayIcon(ownedIcon, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); }, StartShareFromButton, delegate { session.StopShare(); }, ManageRegisteredDevices, Close);
                 qualityProfiles.SelectedIndexChanged += delegate { NativePreferences.Quality = qualityProfiles.SelectedIndex; };
                 updates = new NativeUpdates(); updates.Changed += delegate { OnUi(UpdateUpdaterPresentation); };
                 updates.StartAutomaticChecks(); UpdateUpdaterPresentation();
@@ -314,16 +315,12 @@ namespace Knot.NativePreview
             FormClosing += delegate
             {
                 closing = true;
+                if (trayIcon != null) { trayIcon.Dispose(); trayIcon = null; }
                 if (powerMonitor != null) { powerMonitor.Dispose(); powerMonitor = null; }
                 if (updates != null) updates.Dispose();
-                enrollmentCode.Text = ""; enrollmentCode.AccessibleName = "8자리 일회용 연결번호";
-                pin.Clear(); session.Shutdown();
+                enrollmentCode.Text = ""; enrollmentCode.AccessibleName = "8자리 일회용 연결번호"; pin.Clear(); session.Shutdown();
             };
-            FormClosed += delegate
-            {
-                lifecycleTimer.Dispose();
-                if (ownedIcon != null) { ownedIcon.Dispose(); ownedIcon = null; }
-            };
+            FormClosed += delegate { lifecycleTimer.Dispose(); if (ownedIcon != null) { ownedIcon.Dispose(); ownedIcon = null; } };
             session.InitializeStartupState(addresses.Items.Count > 0);
             UpdateNetwork(); ShowHelp(false); ApplyCurrentPresentation();
         }
@@ -615,6 +612,7 @@ namespace Knot.NativePreview
             fileFolderHint.ForeColor = fileStatus.Length == 0 ? PreviewStyle.Muted : PreviewStyle.Warning;
             SetViewVisible(filesCard, text.Idle || view.Phase == HostViewPhase.Sharing);
             if (status.Text != view.Status) status.Text = view.Status;
+            if (trayIcon != null) trayIcon.UpdateState(view.Phase, view.RunPresent);
             ApplyResponsiveLayout(); UpdateWrapWidths();
         }
         internal void SetFixturePresentation(HostViewSnapshot snapshot, bool showHelp)
@@ -766,7 +764,7 @@ namespace Knot.NativePreview
         {
             AdapterChoice prior = addresses.SelectedItem as AdapterChoice;
             IPAddress wantAddr = session.PreferredAdapterAddress ?? (prior != null ? prior.Address : null);
-            string wantName = session.PreferredAdapterName ?? (prior != null ? prior.Name : null);
+            string wantName = session.PreferredAdapterName ?? (prior != null ? prior.FriendlyName : null);
             List<AdapterChoice> latest = ShareLifecycle.PrivateAddresses();
             addresses.Items.Clear();
             foreach (AdapterChoice item in latest) addresses.Items.Add(item);

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import AppKit
 import Combine
@@ -22,16 +23,16 @@ struct KnotNativePreviewApp: App {
     }
     @MainActor private static func makeSessionModel() -> SessionModel {
         SessionModel(makeAudioSession: { try NativeAudioSession(invitation: $0) },
-                                                 makeConnectionActivity: { NativeConnectionActivity() },
-                                                 reloadSavedDevicesForNumber: { try NativeDeviceKeychain.load() },
-                                                 authorizeDeviceStorage: { try await NativeDeviceKeychain.authorizeLoad() },
-                                                 prepareDeviceStorage: { try NativeDeviceKeychain.prepare() })
+                     makeConnectionActivity: { NativeConnectionActivity() },
+                     reloadSavedDevicesForNumber: { try NativeDeviceKeychain.load() },
+                     authorizeDeviceStorage: { try await NativeDeviceKeychain.authorizeLoad() },
+                     prepareDeviceStorage: { try NativeDeviceKeychain.prepare() })
     }
     var body: some Scene {
-        Window("Knot Native Preview", id: "main") {
+        Window("Knot", id: "main") {
             NativeMainContent(model: model, windowState: windowState, preferences: preferences, quick: quick, updates: updates, power: power, videoIdle: videoIdle, lifecycle: lifecycle)
         }
-            .defaultSize(width: 1200, height: 760)
+            .defaultSize(width: 1120, height: 740)
             .commands {
                 CommandGroup(replacing: .newItem) {}
                 CommandMenu("연결") {
@@ -43,9 +44,10 @@ struct KnotNativePreviewApp: App {
                         .keyboardShortcut("d", modifiers: [.control, .option, .command]).disabled(!model.active && !model.hasPendingReconnect)
                 }
             }
-        MenuBarExtra("Knot", systemImage: "display") {
-            NativeMenuContent(model: model, windowState: windowState, quick: quick, updates: updates)
+        MenuBarExtra("Knot", systemImage: model.phase == .streaming ? "display.and.arrow.down" : "display") {
+            NativeMenuHubPopover(model: model, windowState: windowState, quick: quick, updates: updates)
         }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -77,27 +79,110 @@ private struct NativeMainContent: View {
     }
 }
 
-private struct NativeMenuContent: View {
+/// Concept C top-right Menu Bar Quick Hub: 1-click reconnect, live status, and window toggle.
+private struct NativeMenuHubPopover: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: SessionModel
     @ObservedObject var windowState: NativeWindowState
     @ObservedObject var quick: NativeQuickActivation
     @ObservedObject var updates: NativeUpdateModel
+
+    private var activeName: String {
+        model.selectedTrustedDevice?.name ?? (model.active ? "Windows PC" : "연결된 PC 없음")
+    }
+    private var statusColor: Color {
+        if model.phase == .streaming { return NativeStyle.teal }
+        if model.hasPendingReconnect || model.active { return .orange }
+        return .secondary
+    }
+    private var statusText: String {
+        if model.phase == .streaming { return "연결됨" }
+        if model.hasPendingReconnect { return "다시 연결 중" }
+        if model.active { return "연결 확인 중" }
+        return "대기 중"
+    }
+
     var body: some View {
-        Group {
-            Button("Windows 화면 열기 · ⌃⌥⌘B") { openWindow(id: "main"); windowState.activate() }
-            if !quick.shortcutAvailable { Text("빠른 전환 단축키를 등록하지 못했어요") }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                NativeBrandMark(size: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: activeName).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle().fill(statusColor).frame(width: 7, height: 7)
+                        Text(statusText).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button("열기") { openWindow(id: "main"); windowState.activate() }
+                    .buttonStyle(NativeQuietButtonStyle())
+            }
+
+            if model.active || model.hasPendingReconnect {
+                HStack(spacing: 8) {
+                    if model.hasPendingReconnect && !model.active {
+                        Button("지금 다시 시도") {
+                            openWindow(id: "main"); windowState.activate()
+                            model.retryNow()
+                        }.buttonStyle(NativePrimaryButtonStyle()).frame(maxWidth: .infinity)
+                    } else {
+                        Button("화면 보기 · ⌃⌥⌘B") {
+                            openWindow(id: "main"); windowState.activate()
+                        }.buttonStyle(NativePrimaryButtonStyle()).frame(maxWidth: .infinity)
+                    }
+                    Button("종료") { model.disconnect() }
+                        .buttonStyle(NativeQuietButtonStyle())
+                }
+            } else if !model.savedDevices.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("저장한 PC").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    ForEach(model.savedDevices) { device in
+                        Button {
+                            openWindow(id: "main"); windowState.activate()
+                            model.connectSaved(device.id)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "desktopcomputer").font(.system(size: 14)).foregroundStyle(NativeStyle.teal)
+                                Text(verbatim: device.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Spacer()
+                                Text("연결").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(NativeStyle.teal)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 8)
+                            .background(NativeStyle.canvas, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            } else {
+                Button {
+                    openWindow(id: "main"); windowState.activate()
+                } label: {
+                    Text("Windows PC 연결하기").frame(maxWidth: .infinity)
+                }.buttonStyle(NativePrimaryButtonStyle())
+            }
+
+            if !quick.shortcutAvailable {
+                Text("빠른 전환 단축키를 등록하지 못했어요").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
             Divider()
-            Button("업데이트 확인") { updates.check() }.disabled(updates.checking || !updates.configured)
-            Text(updates.status)
-            if updates.available { Button("업데이트하고 다시 열기") { updates.install { model.prepareForUpdate() } } }
-            Divider()
-            Button("연결 종료") { model.disconnect() }.disabled(!model.active && !model.hasPendingReconnect)
-            Button("Knot 종료") { model.disconnect(); updates.stop(); quick.stop(); NSApp.terminate(nil) }
+            HStack {
+                if updates.available {
+                    Button("업데이트") { updates.install { model.prepareForUpdate() } }.buttonStyle(.link).font(.system(size: 12))
+                } else {
+                    Button("업데이트 확인") { updates.check() }
+                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .disabled(updates.checking || !updates.configured)
+                }
+                Spacer()
+                Button("Knot 종료") { model.disconnect(); updates.stop(); quick.stop(); NSApp.terminate(nil) }
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
         }
+        .padding(16)
+        .frame(width: 288)
+        .background(NativeStyle.surface)
     }
 }
-
 
 /// App-scoped ownership survives closing the main window. Installation hands
 /// its committed stage to the helper; stop only reclaims inactive parent work.

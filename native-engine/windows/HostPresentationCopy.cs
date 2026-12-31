@@ -19,17 +19,17 @@ namespace Knot.NativePreview
         internal static readonly HostHelpStep[] HelpSteps = new HostHelpStep[]
         {
             new HostHelpStep("01  Windows에서 공유 시작",
-                "이 Windows와 Mac에서 Knot Native Preview를 여세요. 이 PC의 ‘화면 공유 시작’을 누르면 8자리 번호가 표시돼요. 같은 Wi-Fi나 Tailscale에 연결되어 있어야 해요."),
-            new HostHelpStep("02  Mac에서 PC 찾기 → 이 PC 선택",
-                "Mac의 ‘주변 PC 찾기’를 누르고 Windows 공유 화면의 이름·주소와 비교해 이 PC를 선택하세요. PC를 선택해야 다음 번호 입력 화면이 나와요. Tailscale이나 검색이 안 되는 환경에서는 Mac의 ‘다른 연결 방법’에서 이 Windows의 연결 네트워크 주소로 찾으세요."),
-            new HostHelpStep("03  Mac에서 8자리 번호 입력",
-                "선택한 이 PC의 Knot 번호를 Mac에 입력하고 ‘이 PC에 연결’을 누르세요. 화면·입력과, 파일 공유를 켰다면 공유 폴더 및 직접 끌어온 탐색기 항목을 허용해요. Windows에서 추가 승인은 없어요. 번호는 2분·1회용이며 만료되면 다시 공유하세요."),
-            new HostHelpStep("연결 중 파일·폴더 주고받기",
-                "Mac의 ‘파일’에서 파일·폴더를 보내거나 받으세요. Finder 항목을 원격 화면에 놓으면 표시한 공유 폴더로 복사돼요. 탐색기 항목은 버튼을 누른 채 화면 밖 Finder로 끌어오고, Mac 쪽 아이콘이 나타난 뒤 놓으세요. 목록의 ‘받기’도 사용할 수 있어요. 최대 8GiB이며 원본과 기존 파일은 유지해요. 앱 패키지·링크·백그라운드 클립보드 동기화는 지원하지 않아요. 텍스트는 Mac의 ⌘C/V로 직접 옮겨요.")
+                "‘화면 공유 시작’을 누르면 8자리 번호가 나타나요. Mac과 같은 Wi-Fi 또는 Tailscale에 연결되어 있어야 해요."),
+            new HostHelpStep("02  Mac에서 이 PC 선택",
+                "Mac에서 ‘주변 PC 찾기’를 눌러 이 PC를 고르세요. 자동 검색이 안 되면 ‘주소로 찾기’에 이 PC의 IP를 입력하세요."),
+            new HostHelpStep("03  8자리 번호 입력",
+                "화면에 표시된 8자리 번호를 Mac에 입력하면 바로 연결돼요. 번호는 2분 동안 한 번만 사용할 수 있어요."),
+            new HostHelpStep("파일·폴더 주고받기",
+                "Mac의 ‘파일’이나 드래그 앤 드롭으로 공유 폴더의 파일을 옮길 수 있어요. 최대 8GiB까지 원본을 유지해 복사해요.")
         };
 
-        internal const string LegacyHelpNotice = "고급의 긴 연결코드 방식을 선택했다면 Mac에 코드를 붙여 넣은 뒤, Windows에서 연결 요청을 허용해주세요.";
-        internal const string ScopeNotice = "번호는 2분 동안 한 번만 사용할 수 있어요. Mac에서 내 PC로 등록하면 다음에는 번호 없이 연결할 수 있어요.\r\n\r\n로그인된 Windows 기본 SDR 가로 화면과 하드웨어 H.264 인코더가 필요해요.\r\n\r\n공유 전 ‘Windows 재생 소리 포함’을 켜면 Mac에서 소리를 들어요. 마이크는 제외해요. 무모니터·HDR·잠금/UAC 화면은 아직 지원하지 않아요. 자동 업데이트는 서명된 공개 배포 피드 구성 후 사용할 수 있어요.\r\n\r\n긴 연결코드 복사는 현재 클립보드를 바꾸고 Windows 기록·클라우드 제외를 요청해요. 다른 프로그램의 현재 클립보드 접근까지 막지는 않아요.\r\n\r\n중지는 입력 해제를 요청해요. Windows가 거부하면 제한된 재시도로 해제 성공을 보장할 수는 없어요.";
+        internal const string LegacyHelpNotice = "긴 연결코드(호환 모드)는 Mac에 코드를 붙여 넣은 뒤 Windows에서 직접 허용해 연결해요.";
+        internal const string ScopeNotice = "번호는 2분·1회용이며, Mac에서 PC를 저장하면 다음부터 번호 없이 다시 연결돼요.\r\n\r\n지원 환경: 로그인된 Windows 11 SDR 기본 화면과 하드웨어 H.264 인코더. HDR·다중 모니터·잠금 화면 원격 제어는 아직 지원하지 않아요.\r\n\r\n소리 공유를 켜면 Windows 재생 소리만 전달해요(마이크 제외). 연결이 끝난 뒤 키가 눌린 것처럼 남으면 해당 키를 한 번 눌러 주세요.";
 
         private HostPresentationCopy(bool idle, bool numberReady, string privacy, string badge, string step, string title,
             string description, string shareButtonText, string formattedCode, string accessibleCode,

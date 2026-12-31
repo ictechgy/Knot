@@ -55,7 +55,7 @@ namespace Knot.NativePreview
         {
             if (choice == null) return;
             preferredAdapterAddress = choice.Address;
-            preferredAdapterName = choice.Name;
+            preferredAdapterName = choice.FriendlyName;
         }
 
         private void CancelPendingRetry()
