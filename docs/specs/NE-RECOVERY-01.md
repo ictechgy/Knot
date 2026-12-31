@@ -8,17 +8,26 @@
   "status": "active",
   "scope": [
     "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
+    "native-engine/macos/Sources/KnotNativePreview/RecoveryStateMachine.swift",
+    "native-engine/macos/Sources/KnotNativePreview/SessionDeadlines.swift",
+    "native-engine/macos/Sources/KnotNativePreview/SessionEnrollmentPolicy.swift",
     "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
     "native-engine/macos/Sources/KnotNativePreview/NativeConnectionDiagnostics.swift",
     "native-engine/windows/NativeHost.cs",
-    "native-engine/windows/Program.cs",
-    "native-engine/windows/RegisteredConnectionResume.cs"
+    "native-engine/windows/HostSessionController.cs",
+    "native-engine/windows/ShareLifecycle.cs",
+    "native-engine/windows/Program.cs"
   ],
   "invariants": [
     "TRUST-PORT",
     "TRUST-MAX-DEVICES",
+    "ENROLL-PORT",
+    "DISCOVERY-PORT",
     "RECONNECT-BACKOFF",
     "MEDIA-SILENCE-BUDGET",
+    "APPROVAL-TIMEOUT",
+    "FIRST-IMAGE-TIMEOUT",
+    "APPROVAL-SILENCE-BUDGET",
     "VIDEO-CONTROL-TIMEOUT"
   ],
   "negativeCases": [

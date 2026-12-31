@@ -208,25 +208,56 @@ def verify_evidence_dir(root, run_dir, require_clean=False):
         errors.append(f"Stale tree: evidence={rec.get('tree')} current={cur['tree']}")
     if rec.get("policySha256") != policy_sha256(root):
         errors.append("Policy SHA-256 mismatch since evidence was generated")
-    if rec.get("sourceMutatedDuringRun"):
+    if rec.get("sourceMutatedDuringRun") or rec.get("beforeTreeFingerprint") != rec.get("afterTreeFingerprint"):
         errors.append("Source tree mutated unexpectedly during read-only run")
-    if rec.get("missingSteps"):
-        errors.append(f"Missing required steps: {rec['missingSteps']}")
+    required_steps = rec.get("requiredSteps")
+    steps = rec.get("steps")
+    if not isinstance(required_steps, list) or not required_steps:
+        errors.append("Evidence requiredSteps must be a non-empty list")
+        required_steps = []
+    if not isinstance(steps, list) or not steps:
+        errors.append("Evidence steps must be a non-empty list")
+        steps = []
+    seen_step_ids = set()
+    for step in steps:
+        sid = step.get("id")
+        if not sid:
+            errors.append("Step missing id")
+            continue
+        if sid in seen_step_ids:
+            errors.append(f"Duplicate step id in evidence: {sid}")
+        seen_step_ids.add(sid)
+        if step.get("status") != "PASS":
+            errors.append(f"Step {sid} did not pass ({step.get('status')}, reason={step.get('reason')})")
+        if step.get("exitCode") != 0:
+            errors.append(f"Step {sid} reported non-zero exitCode={step.get('exitCode')}")
+        if step.get("requiredSkips", 0) > 0:
+            errors.append(f"Step {sid} reported requiredSkips={step.get('requiredSkips')}")
+        for path_key, sha_key in (("stdoutPath", "stdoutSha256"), ("stderrPath", "stderrSha256")):
+            rel = step.get(path_key)
+            if not rel:
+                errors.append(f"Step {sid} missing {path_key}")
+                continue
+            artifact = ensure_no_symlinks_under(run_dir, rel)
+            if not artifact.is_file():
+                errors.append(f"Step {sid} missing artifact {rel}")
+                continue
+            expected_sha = step.get(sha_key)
+            actual_sha = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            if expected_sha != actual_sha:
+                errors.append(f"Step {sid} {path_key} digest mismatch")
+    actual_missing = [sid for sid in required_steps if sid not in seen_step_ids]
+    if rec.get("missingSteps") or actual_missing:
+        errors.append(f"Missing required steps: {sorted(set(rec.get('missingSteps') or []) | set(actual_missing))}")
     if rec.get("proofLanes", {}).get("physical") == "PASS":
         errors.append("Automated evidence cannot promote physical lane to PASS")
     if require_clean and rec.get("dirty"):
         errors.append("Dirty checkout evidence is PROVISIONAL and cannot pass strict verification")
-    if rec.get("verdict") not in ("PASS", "PROVISIONAL"):
-        errors.append(f"Evidence verdict is {rec.get('verdict')}")
-    for step in rec.get("steps", []):
-        if step.get("status") != "PASS":
-            errors.append(f"Step {step.get('id')} did not pass ({step.get('status')}, reason={step.get('reason')})")
-        if step.get("requiredSkips", 0) > 0:
-            errors.append(f"Step {step.get('id')} reported requiredSkips={step.get('requiredSkips')}")
-        for key in ("stdoutPath", "stderrPath"):
-            rel = step.get(key)
-            if rel and not (run_dir / rel).is_file():
-                errors.append(f"Step {step.get('id')} missing artifact {rel}")
+    expected_verdict = "PROVISIONAL" if rec.get("dirty") else "PASS"
+    if rec.get("verdict") != expected_verdict:
+        errors.append(f"Evidence verdict is {rec.get('verdict')} (expected {expected_verdict})")
+    if rec.get("mergeReady") != (expected_verdict == "PASS"):
+        errors.append("Evidence mergeReady flag inconsistent with verdict")
     return {
         "schema": 1,
         "status": "PASS" if not errors else "FAIL",

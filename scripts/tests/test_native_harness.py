@@ -22,8 +22,10 @@ from scripts.harness.checks import (
     check_contracts,
     check_encoding,
     check_ratchets,
+    check_syntax,
     run_checks,
 )
+from scripts.harness.static_rules import check_csharp5_syntax, check_wire_error_parity
 from scripts.harness.doctor import run_doctor
 from scripts.harness.drive import run_step
 from scripts.harness.evidence import (
@@ -138,7 +140,7 @@ def _make_fixture_repo(tmp_dir):
                 "id": "NE-TEST-01",
                 "tier": 2,
                 "owner": "files",
-                "scope": ["FileProtocol.swift"],
+                "scope": ["native-engine/macos/Sources/KnotNativeCore/FileProtocol.swift"],
                 "invariants": ["TREE-MAX-NODES"],
                 "negativeCases": ["exceed-node-limit"],
                 "requiredScenarios": ["fast"],
@@ -255,7 +257,7 @@ class KnotNativeHarnessTests(unittest.TestCase):
                         "id": "NE-TEST-01",
                         "tier": 2,
                         "owner": "files",
-                        "scope": [],
+                        "scope": ["native-engine/windows/DoesNotExist.cs"],
                         "invariants": ["DOES-NOT-EXIST"],
                         "negativeCases": [],
                         "requiredScenarios": [],
@@ -270,6 +272,7 @@ class KnotNativeHarnessTests(unittest.TestCase):
             joined = "\n".join(errs)
             self.assertIn("expected 4096 but found 2048", joined)
             self.assertIn("DOES-NOT-EXIST", joined)
+            self.assertIn("missing scope path", joined)
 
     def test_anti_weakening_bootstrap_and_semantic_rejection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -394,6 +397,104 @@ class KnotNativeHarnessTests(unittest.TestCase):
             self.assertTrue(doc["laneBlockers"]["package"])
             doc_strict = run_doctor(root, strict_checkout=True)
             self.assertEqual(doc_strict["status"], "BLOCKED")
+
+    def test_unknown_only_selector_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _ = _make_fixture_repo(tmp)
+            with self.assertRaises(ValueError):
+                run_checks(root, only=["nonexistent"])
+            with self.assertRaises(ValueError):
+                run_checks(root, only=[])
+            self.assertEqual(harness_main(["--root", str(root), "check", "--only", "bogus"]), 2)
+
+    def test_csharp5_static_guard_catches_cs6_and_ignores_strings_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _ = _make_fixture_repo(tmp)
+            clean_cs = root / "native-engine/windows/Clean.cs"
+            clean_cs.write_text(
+                '// $"comment" x?.y out var a nameof(X)\n'
+                'class Clean { string s = "x?.y $" + @"??= nameof(Y)"; }\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(check_csharp5_syntax(root, [clean_cs]), [])
+            bad_cs = root / "native-engine/windows/BadCs6.cs"
+            bad_cs.write_text(
+                'using static System.Math;\n'
+                'class Bad { string f(string a) { int? n = a?.Length; string nm = nameof(Bad); int.TryParse(a, out var y); a ??= "z"; return $"v={n}{nm}{y}"; } }\n',
+                encoding="utf-8",
+            )
+            errs = check_csharp5_syntax(root, [bad_cs])
+            joined = "\n".join(errs)
+            self.assertIn("interpolated string", joined)
+            self.assertIn("null-conditional", joined)
+            self.assertIn("null-coalescing assignment", joined)
+            self.assertIn("out var", joined)
+            self.assertIn("using static", joined)
+            self.assertIn("nameof", joined)
+
+    def test_wire_error_parity_detects_unmapped_windows_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, _ = _make_fixture_repo(tmp)
+            (root / "native-engine/windows/NativeHost.cs").write_text(
+                'class Host { void F() { throw new ProtocolException("unmapped-code"); } }\n',
+                encoding="utf-8",
+            )
+            (root / "native-engine/macos/Sources/KnotNativePreview/RecoveryStateMachine.swift").write_text(
+                'enum NativeRecoveryPolicy {\n'
+                '    static func issue(forHostErrorCode code: String) -> Int {\n'
+                '        switch code {\n'
+                '        case "timeout": return 1\n'
+                '        default: return 0\n'
+                '        }\n'
+                '    }\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            errs = check_wire_error_parity(root)
+            self.assertEqual(len(errs), 1, errs)
+            self.assertIn("unmapped-code", errs[0])
+
+    def test_hardened_anti_weakening_and_evidence_integrity_reject_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, policy = _make_fixture_repo(tmp)
+            weak = json.loads(json.dumps(policy))
+            weak["excludedPrefixes"].append("native-engine/windows/")
+            weak["boundaries"]["macosCoreForbiddenImports"].remove("AppKit")
+            weak["syntheticHookCeilings"]["native-engine/windows/NativeHost.cs"] = 1
+            # Delete invariant ID from invariants.json
+            (root / "native-engine/contracts/invariants.json").write_text(
+                json.dumps({"schema": 1, "invariants": []}) + "\n", encoding="utf-8"
+            )
+            errs, _ = check_anti_weakening(root, weak, base="HEAD")
+            joined = "\n".join(errs)
+            self.assertIn("excludedPrefixes", joined)
+            self.assertIn("macosCoreForbiddenImports", joined)
+            self.assertIn("newly added syntheticHookCeilings", joined)
+            self.assertIn("TREE-MAX-NODES", joined)
+
+            # Empty steps / forged missingSteps / tampered stdout log digest must fail evidence verification
+            run_dir = root / "build/native-harness/ev-tamper"
+            step = run_step(root, run_dir, "ok-step", [sys.executable, "-B", "-c", "print('hello')"])
+            head = _git(root, ["rev-parse", "HEAD"]).stdout.strip()
+            tree = _git(root, ["rev-parse", "HEAD^{tree}"]).stdout.strip()
+            rec = build_evidence_record(
+                root, run_id="ev-tamper", suite="fast", before_fp="aaa", after_fp="aaa",
+                git_state={"head": head, "tree": tree, "dirty": False},
+                steps=[step], required_steps=["ok-step"],
+            )
+            write_evidence(root, run_dir, rec)
+            self.assertEqual(verify_evidence_dir(root, run_dir, require_clean=True)["status"], "PASS")
+            # Tamper stdout log bytes after recording SHA-256
+            (run_dir / step["stdoutPath"]).write_bytes(b"tampered\n")
+            res_sha = verify_evidence_dir(root, run_dir, require_clean=True)
+            self.assertEqual(res_sha["status"], "FAIL")
+            self.assertTrue(any("digest mismatch" in e for e in res_sha["errors"]))
+            # Forged empty steps
+            rec_empty = dict(rec, steps=[], missingSteps=[])
+            write_evidence(root, run_dir, rec_empty)
+            res_empty = verify_evidence_dir(root, run_dir, require_clean=True)
+            self.assertEqual(res_empty["status"], "FAIL")
+            self.assertTrue(any("non-empty" in e for e in res_empty["errors"]))
 
 
 if __name__ == "__main__":

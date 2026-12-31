@@ -11,7 +11,12 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from . import POLICY_REL_PATH, load_policy, run_git
+from . import load_policy, run_git
+from .static_rules import (
+    check_anti_weakening,
+    check_csharp5_syntax,
+    check_wire_error_parity,
+)
 
 TEXT_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py", ".yml", ".yaml", ".json", ".md"}
 CODE_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py"}
@@ -95,6 +100,11 @@ def check_syntax(root, policy):
             json.loads(p.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             errors.append(f"{rel}:{exc.lineno}: invalid JSON: {exc.msg}")
+    cs_files = [
+        p for p in _first_party_files(root, policy, {".cs"})
+        if p.relative_to(root).as_posix().startswith("native-engine/")
+    ]
+    errors.extend(check_csharp5_syntax(root, cs_files))
     if platform.system() == "Darwin" and shutil.which("/usr/bin/swiftc"):
         swift_files = [p for p in _first_party_files(root, policy, {".swift"}) if p.relative_to(root).as_posix().startswith("native-engine/macos/Sources/")]
         if swift_files:
@@ -193,7 +203,20 @@ def check_contracts(root, policy):
         if inv_id in seen_ids:
             errors.append(f"contracts: duplicate invariant ID '{inv_id}'")
         seen_ids.add(inv_id)
-        for plat, binding in inv.get("bindings", {}).items():
+        platforms = inv.get("platforms", [])
+        bindings = inv.get("bindings", {})
+        test_refs = inv.get("testRefs", [])
+        if not platforms:
+            errors.append(f"{inv_id}: platforms list must be non-empty")
+        if not bindings:
+            errors.append(f"{inv_id}: bindings map must be non-empty")
+        if set(platforms) != set(bindings.keys()):
+            errors.append(
+                f"{inv_id}: platforms {sorted(platforms)} do not match bindings {sorted(bindings.keys())}"
+            )
+        if not test_refs:
+            errors.append(f"{inv_id}: testRefs list must be non-empty")
+        for plat, binding in bindings.items():
             fpath = root / binding["file"]
             if not fpath.is_file():
                 errors.append(f"{inv_id} ({plat}): missing bound file {binding['file']}")
@@ -211,9 +234,10 @@ def check_contracts(root, policy):
                 actual = raw_val
             if actual != inv["value"]:
                 errors.append(f"{inv_id} ({plat}): expected {inv['value']} but found {actual} in {binding['file']}")
-        for tref in inv.get("testRefs", []):
+        for tref in test_refs:
             if not (root / tref).is_file():
                 errors.append(f"{inv_id}: missing testRef {tref}")
+    errors.extend(check_wire_error_parity(root))
     # Verify spec cards under docs/specs/*.md (excluding _template.md)
     sdir = root / policy["requiredSpecsDir"]
     required_keys = {"id", "tier", "owner", "scope", "invariants", "negativeCases", "requiredScenarios", "physicalAcceptance", "nonGoals"}
@@ -236,52 +260,31 @@ def check_contracts(root, policy):
         if card.get("id") in spec_ids:
             errors.append(f"{rel}: duplicate spec card ID {card.get('id')}")
         spec_ids.add(card.get("id"))
+        scope_entries = card.get("scope", [])
+        if not scope_entries:
+            errors.append(f"{rel}: spec card scope must be non-empty")
+        for s_entry in scope_entries:
+            if not (root / s_entry).exists():
+                errors.append(f"{rel}: missing scope path '{s_entry}'")
         for iid in card.get("invariants", []):
             if iid not in seen_ids:
                 errors.append(f"{rel}: unknown invariant ID '{iid}' not in {policy['contractsFile']}")
     return errors
 
 
-def check_anti_weakening(root, current_policy, base=None):
-    if not base:
-        return [], "skipped (no --base)"
-    res = run_git(root, ["show", f"{base}:{POLICY_REL_PATH}"], check=False)
-    if res.returncode != 0:
-        return [], f"bootstrap ({POLICY_REL_PATH} absent at {base})"
-    base_policy = json.loads(res.stdout)
-    errors = []
-    for k, old_cap in base_policy.get("lineCaps", {}).items():
-        new_cap = current_policy.get("lineCaps", {}).get(k)
-        if new_cap is None or new_cap > old_cap:
-            errors.append(f"anti-weakening: lineCaps.{k} weakened ({old_cap} -> {new_cap})")
-    for rel, old_n in base_policy.get("grandfatheredLineCeilings", {}).items():
-        new_n = current_policy.get("grandfatheredLineCeilings", {}).get(rel)
-        if new_n is not None and new_n > old_n:
-            errors.append(f"anti-weakening: ceiling raised for {rel} ({old_n} -> {new_n})")
-    new_gf = set(current_policy.get("grandfatheredLineCeilings", {})) - set(base_policy.get("grandfatheredLineCeilings", {}))
-    if new_gf:
-        errors.append(f"anti-weakening: newly grandfathered files forbidden: {sorted(new_gf)}")
-    for key in ("macosPreviewUiAllowlist", "windowsUiAllowlist", "windowsOsShellAdapterAllowlist"):
-        old_s = set(base_policy.get("boundaries", {}).get(key, []))
-        new_s = set(current_policy.get("boundaries", {}).get(key, []))
-        if new_s - old_s:
-            errors.append(f"anti-weakening: {key} expanded by {sorted(new_s - old_s)}")
-    for rel, old_c in base_policy.get("syntheticHookCeilings", {}).items():
-        new_c = current_policy.get("syntheticHookCeilings", {}).get(rel, 0)
-        if new_c > old_c:
-            errors.append(f"anti-weakening: syntheticHookCeilings[{rel}] raised ({old_c} -> {new_c})")
-    for k, old_v in base_policy.get("loopBreak", {}).items():
-        new_v = current_policy.get("loopBreak", {}).get(k)
-        if new_v is None or new_v > old_v:
-            errors.append(f"anti-weakening: loopBreak.{k} weakened ({old_v} -> {new_v})")
-    return errors, f"compared against {base}"
-
-
 def run_checks(root, only=None, base=None):
     root = Path(root).resolve()
     policy = load_policy(root)
     all_checks = ["encoding", "diff", "syntax", "boundaries", "ratchet", "contracts", "anti-weakening"]
-    selected = [c for c in all_checks if (only is None or c in only)]
+    if only is not None:
+        if not only:
+            raise ValueError("Empty --only check selector is invalid")
+        unknown = sorted(set(only) - set(all_checks))
+        if unknown:
+            raise ValueError(f"Unknown check(s) in --only: {unknown}; valid: {all_checks}")
+        selected = [c for c in all_checks if c in only]
+    else:
+        selected = list(all_checks)
     results = {}
     ratchet_hints = []
     anti_weakening_note = ""

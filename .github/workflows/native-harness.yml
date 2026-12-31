@@ -66,13 +66,20 @@ jobs:
       - name: Source checkout parity
         run: python3 -B scripts/check_source_checkout.py
       - name: Harness and Python regression suites
-        run: python3 -B -m scripts.harness drive --suite fast --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            python3 -B -m scripts.harness drive --suite fast --base "$BASE_SHA" --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
+          else
+            python3 -B -m scripts.harness drive --suite fast --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
+          fi
       - name: Portable C++ ASan/UBSan suites
         run: python3 -B -m scripts.harness drive --suite cpp-sanitizers --run-id "ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-cpp"
       - name: Verify HEAD-bound evidence
         run: |
-          python3 -B -m scripts.harness evidence verify --run-dir "build/native-harness/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
-          python3 -B -m scripts.harness evidence verify --run-dir "build/native-harness/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-cpp"
+          python3 -B -m scripts.harness evidence verify --require-clean --run-dir "build/native-harness/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-fast"
+          python3 -B -m scripts.harness evidence verify --require-clean --run-dir "build/native-harness/ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-cpp"
       - name: Upload harness evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -80,3 +87,43 @@ jobs:
           name: native-harness-evidence
           path: build/native-harness/
           if-no-files-found: warn
+  windows-csharp-compile:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fast .NET Framework 4.8 C# 5 compile gate (host + tests + managed crypto)
+        shell: python
+        run: |
+          import os, subprocess, sys, tempfile
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from native_updates import build_resource
+          root = Path.cwd()
+          refs = Path(os.environ["ProgramFiles(x86)"]) / "Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8"
+          csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          assert csc.is_file() and refs.is_dir(), "Missing .NET Framework 4.8 toolchain"
+          prod = sorted((root / "native-engine/windows").glob("*.cs"))
+          tests = sorted((root / "native-engine/windows/tests").glob("*.cs"))
+          crypto = [root / "native-engine/pairing/tests/ManagedCryptoChecks.cs"]
+          with tempfile.TemporaryDirectory(prefix="knot-csc-gate-") as tmp:
+              out = Path(tmp)
+              cfg = out / "native-update-config.txt"
+              cfg.write_bytes(build_resource(root, "0.1.0-native.19").encode("utf-8"))
+              base = [
+                  str(csc), "/nologo", "/noconfig", "/nostdlib+", "/langversion:5", "/platform:x64",
+                  "/optimize+", f"/resource:{cfg},KnotNativeUpdateConfig",
+                  *[f"/reference:{refs / (n + '.dll')}" for n in ("mscorlib", "System", "System.Core", "System.Security", "System.Drawing", "System.Windows.Forms")],
+              ]
+              targets = [
+                  ("Knot-Native-Preview.exe", "winexe", "Knot.NativePreview.Program", prod, [f"/win32icon:{root / 'Assets/Brand/AppIcon.ico'}", f"/win32manifest:{root / 'native-engine/windows/Native.manifest'}"]),
+                  ("KnotNativeChecks.exe", "exe", "Knot.NativePreview.NativeChecks", prod + tests, []),
+                  ("KnotNativePairingBridgeChecks.exe", "exe", "Knot.NativePreview.NativePairingBridgeChecks", prod + crypto, []),
+              ]
+              for exe, target, main_cls, srcs, extra in targets:
+                  cmd = [*base, f"/target:{target}", f"/main:{main_cls}", f"/out:{out / exe}", *extra, *(str(p) for p in srcs)]
+                  print(f"Compiling {exe} ({len(srcs)} files)...", flush=True)
+                  subprocess.run(cmd, check=True)
