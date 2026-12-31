@@ -497,7 +497,7 @@ private final class ActivityRecorder: @unchecked Sendable {
                 defer { model.disconnect(); retry.advance() }
                 model.phase = phase
                 model.handleHostError(code)
-                let recovers = registered && phase == .approval && ["timeout", "busy"].contains(code)
+                let recovers = registered && (code == "capture" || (phase == .approval && ["timeout", "busy"].contains(code)))
                 #expect(model.hasPendingReconnect == recovers)
                 #expect(model.phase == .failed)
                 if recovers { #expect(await waitForTrustedState { retry.waiting }) }
@@ -510,6 +510,45 @@ private final class ActivityRecorder: @unchecked Sendable {
         initialSavedDevices: [device], initialRegisteredDevice: device)
     disabled.autoReconnect = false; disabled.phase = .approval; disabled.handleHostError("timeout")
     #expect(!disabled.hasPendingReconnect)
+}
+
+@Test @MainActor func retryNowCancelsBackoffAndStartsImmediateTrustedAttempt() async throws {
+    let device = try inertSavedDevice()
+    let retry = InertRetryWait()
+    let attempts = TrustedAttemptRecorder()
+    let model = SessionModel(
+        makeTrustedClient: { _, _ in FailingTrustedClient(.transport, attempts) },
+        waitForReconnect: { try await retry.wait($0) },
+        initialSavedDevices: [device]
+    )
+    defer { model.disconnect(); retry.advance() }
+    model.connectSaved(device.id)
+    #expect(await waitForTrustedState { retry.waiting && attempts.count == 1 })
+    #expect(model.hasPendingReconnect && model.nextReconnectAt != nil)
+    model.retryNow()
+    #expect(await waitForTrustedState { attempts.count == 2 })
+}
+
+@Test @MainActor func streamingPersistsAuthenticatedEndpointAddressChange() throws {
+    let original = try inertSavedDevice()
+    let token = Invitation.encodeBase64URL(Data(repeating: 0x33, count: 32))
+    let json = try JSONSerialization.data(
+        withJSONObject: ["v": 1, "address": "100.64.9.55", "port": 48631, "certificateSHA256": original.certificateSHA256, "token": token],
+        options: [.sortedKeys]
+    )
+    let rotatedInvite = try Invitation("knot-native:v1:" + Invitation.encodeBase64URL(json))
+    let rotated = try original.atAuthenticatedEndpoint(rotatedInvite)
+    var persisted: [SavedNativeDevice] = []
+    let model = SessionModel(
+        initialSavedDevices: [original],
+        initialRegisteredDevice: original,
+        saveSavedDevices: { persisted = $0 }
+    )
+    model.authenticatedRecoveryEndpoint = rotated
+    model.persistAuthenticatedEndpointIfChanged()
+    #expect(model.selectedTrustedDevice?.address == "100.64.9.55")
+    #expect(model.savedDevices.first?.address == "100.64.9.55")
+    #expect(persisted.first?.address == "100.64.9.55")
 }
 
 private final class ReconnectErrorChannel: NativeChannel, @unchecked Sendable {

@@ -35,8 +35,10 @@ namespace Knot.NativePreview
             Check(ShareLifecycle.ShouldRetry(ShareResumeOutcome.AdapterUnavailable, 0, out delay) && delay == 1000);
             Check(ShareLifecycle.ShouldRetry(ShareResumeOutcome.StartFailed, 1, out delay) && delay == 2000);
             Check(ShareLifecycle.ShouldRetry(ShareResumeOutcome.AdapterUnavailable, 2, out delay) && delay == 4000);
-            Check(!ShareLifecycle.ShouldRetry(ShareResumeOutcome.AdapterUnavailable, 3, out delay));
-            Check(!ShareLifecycle.ShouldRetry(ShareResumeOutcome.StoreUnavailable, 0, out delay));
+            Check(ShareLifecycle.ShouldRetry(ShareResumeOutcome.StoreUnavailable, 3, out delay) && delay == 8000);
+            Check(ShareLifecycle.ShouldRetry(ShareResumeOutcome.StartFailed, 5, out delay) && delay == 30000);
+            Check(ShareLifecycle.ShouldRetry(ShareResumeOutcome.AdapterUnavailable, 20, out delay) && delay == 30000);
+            Check(!ShareLifecycle.ShouldRetry(ShareResumeOutcome.AdapterUnavailable, -1, out delay));
             Check(!ShareLifecycle.ShouldRetry(ShareResumeOutcome.NoRegisteredDevices, 0, out delay));
             Check(!ShareLifecycle.ShouldRetry(ShareResumeOutcome.OwnerStopped, 0, out delay));
             Check(!ShareLifecycle.ShouldRetry(ShareResumeOutcome.Started, 0, out delay));
@@ -45,6 +47,7 @@ namespace Knot.NativePreview
             choices.Add(new AdapterChoice(IPAddress.Parse("192.168.1.10"), "LAN", NetworkInterfaceType.Ethernet, true));
             choices.Add(new AdapterChoice(IPAddress.Parse("100.64.0.5"), "Tailscale", NetworkInterfaceType.Tunnel, false));
             Check(ShareLifecycle.SelectPreferredAdapterIndex(choices, IPAddress.Parse("100.64.0.5")) == 1);
+            Check(ShareLifecycle.SelectPreferredAdapterIndex(choices, IPAddress.Parse("192.168.1.99"), "Tailscale") == 1);
             Check(ShareLifecycle.SelectPreferredAdapterIndex(choices, IPAddress.Parse("192.168.1.99")) == 0);
             Check(ShareLifecycle.SelectPreferredAdapterIndex(new List<AdapterChoice>(), IPAddress.Parse("192.168.1.10")) == -1);
 

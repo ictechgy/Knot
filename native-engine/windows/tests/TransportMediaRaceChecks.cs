@@ -12,10 +12,11 @@ namespace Knot.NativePreview
         {
             foreach (bool silence in new bool[] { false, true })
             {
-                foreach (int status in new int[] { -1, -2, -3, -4, 2 }) TransportStopsBeforeMediaResult(status, silence, false);
-                // Valid frame/no-frame results arriving during teardown retain
-                // transport recovery and never try to write a cancelled frame.
-                foreach (int status in new int[] { 0, 1 }) TransportStopsBeforeMediaResult(status, silence, true);
+                // Non-display capture/encoder/device/drain failures remain terminal.
+                foreach (int status in new int[] { -1, -3, -4, 2 }) TransportStopsBeforeMediaResult(status, silence, false);
+                // Display lock/desktop switch (-2) and valid frames during teardown keep
+                // registered-device resume eligible so port 48635 recovers after unlock.
+                foreach (int status in new int[] { -2, 0, 1 }) TransportStopsBeforeMediaResult(status, silence, true);
                 foreach (LatchedSuccess result in new LatchedSuccess[] { LatchedSuccess.Empty, LatchedSuccess.Oversize,
                     LatchedSuccess.BadNal, LatchedSuccess.InvalidFlags, LatchedSuccess.MismatchedFlags })
                     TransportStopsBeforeMediaResult(0, silence, false, result);

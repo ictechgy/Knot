@@ -80,12 +80,16 @@ namespace Knot.NativePreview
 
                 int delayMs;
                 bool retry = ShareLifecycle.ShouldRetry(outcome, attempt, out delayMs);
-                bool expectedRetry = (outcome == ShareResumeOutcome.AdapterUnavailable || outcome == ShareResumeOutcome.StartFailed)
-                    && attempt >= 0 && attempt < ShareLifecycle.TransientRetryDelaysMs.Length;
+                bool expectedRetry = (outcome == ShareResumeOutcome.AdapterUnavailable ||
+                    outcome == ShareResumeOutcome.StartFailed ||
+                    outcome == ShareResumeOutcome.StoreUnavailable) && attempt >= 0;
                 Check(retry == expectedRetry);
                 if (expectedRetry)
                 {
-                    Check(delayMs == ShareLifecycle.TransientRetryDelaysMs[attempt]);
+                    int expectedIdx = attempt < ShareLifecycle.TransientRetryDelaysMs.Length
+                        ? attempt
+                        : ShareLifecycle.TransientRetryDelaysMs.Length - 1;
+                    Check(delayMs == ShareLifecycle.TransientRetryDelaysMs[expectedIdx]);
                 }
                 else
                 {
@@ -209,6 +213,30 @@ namespace Knot.NativePreview
             }
             controller.Shutdown();
             Check(!controller.ShareRequested && !controller.HasServer && notifyCount > 0);
+
+            // 5. Real loopback locked-desktop regression: trusted connect while locked returns
+            // transient "busy" without killing port 48635, and succeeds immediately after unlock.
+            NativeTrustedDeviceStore lockStore = new NativeTrustedDeviceStore(new MemoryTrustStorage());
+            lockStore.Add(TrustId(1), "Synthetic MacBook", TrustId(9));
+            byte[] lockKey = NativeProtocol.DecodeToken(TrustId(9));
+            int desktopUnlocked = 0;
+            FakeMediaFactory lockMedia = new FakeMediaFactory();
+            using (HostServer lockedHost = new HostServer(IPAddress.Loopback, 0, lockMedia, new FakeInput(), true, null, true,
+                System.Diagnostics.Stopwatch.GetTimestamp, "Locked Host",
+                syntheticTrustedDevices: lockStore,
+                syntheticPausedDesktopAllowed: delegate { return System.Threading.Interlocked.CompareExchange(ref desktopUnlocked, 0, 0) == 1; }))
+            {
+                lockedHost.Start();
+                Packet busy = IntegratedTrustedRequest(lockedHost, TrustId(1), lockKey, "connect");
+                Check(busy.Kind == 127 && StrictJson.Utf8.GetString(busy.Payload).Contains("busy"));
+                Check(!lockedHost.WaitStopped(80) && lockedHost.HasRegisteredDevices && lockMedia.Opened == 0);
+                System.Threading.Interlocked.Exchange(ref desktopUnlocked, 1);
+                Packet granted = IntegratedTrustedRequest(lockedHost, TrustId(1), lockKey, "connect");
+                Check(granted.Kind == 1 && StrictJson.Utf8.GetString(granted.Payload).Contains("invitation"));
+                lockedHost.Stop();
+                Check(lockedHost.WaitStopped(4000));
+            }
+            Array.Clear(lockKey, 0, lockKey.Length);
         }
     }
 }

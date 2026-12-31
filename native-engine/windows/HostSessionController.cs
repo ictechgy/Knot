@@ -2,7 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Knot.NativePreview
 {
@@ -17,27 +19,58 @@ namespace Knot.NativePreview
         private readonly Action onStateChanged;
         private readonly Action<bool> onShowHelp;
         private readonly Action<bool> onLifecycleTimerEnabled;
+        private readonly Action<bool> onKeepAwakeChanged;
         private HostServer server;
         private HostViewPhase phase;
         private string rawStatus = "";
         private string rawFileStatus = "";
         private bool invitationAvailable;
         private bool closing;
+        private Timer retryTimer;
+        private int retryGeneration;
+        private IPAddress preferredAdapterAddress;
+        private string preferredAdapterName;
 
         internal bool ShareRequested;
         internal bool CertificateCompatibilityRequired;
         internal bool CertificateRenewalRequired;
+        internal IPAddress PreferredAdapterAddress { get { return preferredAdapterAddress; } }
+        internal string PreferredAdapterName { get { return preferredAdapterName; } }
 
         internal HostSessionController(
             Action<Action> dispatchToUi,
             Action onStateChanged,
             Action<bool> onShowHelp,
-            Action<bool> onLifecycleTimerEnabled)
+            Action<bool> onLifecycleTimerEnabled,
+            Action<bool> onKeepAwakeChanged = null)
         {
             this.dispatchToUi = dispatchToUi;
             this.onStateChanged = onStateChanged;
             this.onShowHelp = onShowHelp;
             this.onLifecycleTimerEnabled = onLifecycleTimerEnabled;
+            this.onKeepAwakeChanged = onKeepAwakeChanged;
+        }
+
+        internal void RememberPreferredAdapter(AdapterChoice choice)
+        {
+            if (choice == null) return;
+            preferredAdapterAddress = choice.Address;
+            preferredAdapterName = choice.Name;
+        }
+
+        private void CancelPendingRetry()
+        {
+            ++retryGeneration;
+            if (retryTimer != null)
+            {
+                try { retryTimer.Dispose(); } catch { }
+                retryTimer = null;
+            }
+        }
+
+        private void UpdateKeepAwake(bool active)
+        {
+            if (onKeepAwakeChanged != null) onKeepAwakeChanged(active);
         }
 
         internal bool HasServer { get { return server != null; } }
@@ -166,6 +199,8 @@ namespace Knot.NativePreview
             Func<MediaQualityProfile> readQuality, Func<bool> readAllowFiles,
             Func<string> readFileRootPath)
         {
+            CancelPendingRetry();
+            int gen = retryGeneration;
             ShareResumeOutcome outcome = ShareLifecycle.TryResume(ShareRequested, closing, true, null,
                 refreshAdapter, delegate {
                     StartShare(readSelectedAdapter(), readLegacyMode(), readQuality(), advertisedName,
@@ -173,13 +208,27 @@ namespace Knot.NativePreview
                         prepareAudio, refreshAdapter, readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
                     return server != null;
                 });
-            ShareLifecycle.ScheduleTransientRetry(outcome, attempt, delegate {
+            if (outcome == ShareResumeOutcome.Started) return;
+            retryTimer = ShareLifecycle.ScheduleTransientRetry(outcome, attempt, delegate {
                 dispatchToUi(delegate {
-                    if (!closing && ShareRequested && server == null)
+                    if (!closing && ShareRequested && server == null && gen == retryGeneration)
                         ResumeRegisteredHost(attempt + 1, advertisedName, prepareAudio, refreshAdapter,
                             readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
                 });
             });
+            if (retryTimer == null && !closing) UpdateKeepAwake(false);
+        }
+
+        internal void OnEnvironmentRecovered(
+            string advertisedName,
+            Func<bool, bool> prepareAudio, Func<bool> refreshAdapter,
+            Func<AdapterChoice> readSelectedAdapter, Func<bool> readLegacyMode,
+            Func<MediaQualityProfile> readQuality, Func<bool> readAllowFiles,
+            Func<string> readFileRootPath)
+        {
+            if (closing || !ShareRequested || server != null) return;
+            ResumeRegisteredHost(0, advertisedName, prepareAudio, refreshAdapter,
+                readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
         }
 
         internal void StartShare(
@@ -191,8 +240,11 @@ namespace Knot.NativePreview
             Func<string> readFileRootPath)
         {
             if (server != null || selected == null) return;
+            CancelPendingRetry();
+            RememberPreferredAdapter(selected);
             bool audioAllowed = prepareAudio(ownerInitiated);
             ShareRequested = true;
+            UpdateKeepAwake(true);
             try
             {
                 HostServer run = new HostServer(selected.Address, 48631, new WindowsMediaFactory(quality), new WindowsInputSink(), false, null,
@@ -253,6 +305,8 @@ namespace Knot.NativePreview
                         if (run.MayResumeRegisteredConnection)
                             ResumeRegisteredHost(0, advertisedName, prepareAudio, refreshAdapter,
                                 readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
+                        else
+                            UpdateKeepAwake(false);
                     });
                 };
                 rawStatus = run.UsesEnrollment ? EnrollmentGuidance.Ready : "Mac에서 연결 코드를 입력한 뒤, 이 PC에서 요청을 허용해주세요.";
@@ -288,6 +342,8 @@ namespace Knot.NativePreview
         internal void StopShare()
         {
             ShareRequested = false;
+            CancelPendingRetry();
+            UpdateKeepAwake(false);
             if (server != null) { presentation.Clear(server.Identity); server.Stop(); phase = HostViewPhase.Stopping; }
             invitationAvailable = false;
             rawStatus = "화면 공유를 중지했어요. 이번 연결의 입력 해제를 요청했어요.";
@@ -305,7 +361,7 @@ namespace Knot.NativePreview
 
         internal void Shutdown()
         {
-            closing = true; ShareRequested = false; onLifecycleTimerEnabled(false);
+            closing = true; ShareRequested = false; CancelPendingRetry(); UpdateKeepAwake(false); onLifecycleTimerEnabled(false);
             if (server != null) { presentation.Clear(server.Identity); server.Dispose(); server = null; }
         }
     }

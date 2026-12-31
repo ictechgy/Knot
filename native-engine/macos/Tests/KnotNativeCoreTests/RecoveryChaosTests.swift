@@ -84,6 +84,11 @@ struct RecoveryChaosTests {
                         hasRecoveryDevice: rng.nextBool(),
                         code: code
                     ))
+                    #expect(NativeRecoveryPolicy.shouldRetryHostError(
+                        phaseIsApproval: rng.nextBool(),
+                        hasRecoveryDevice: true,
+                        code: rng.nextBool() ? "capture" : "display"
+                    ))
                 default:
                     let code = allWireCodes[rng.nextInt(allWireCodes.count)]
                     #expect(NativeRecoveryPolicy.issue(forHostErrorCode: code) != .hostFailure)

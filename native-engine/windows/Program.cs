@@ -75,6 +75,7 @@ namespace Knot.NativePreview
         // value so hidden pages do not repeatedly invalidate WinForms layout.
         private readonly Dictionary<Control, bool> localVisibility = new Dictionary<Control, bool>();
         private readonly HostSessionController session;
+        private HostPowerMonitor powerMonitor;
         private readonly Timer lifecycleTimer = new Timer();
         private Icon ownedIcon;
         private KnotBrandMark brandMark, compactBrandMark;
@@ -90,7 +91,7 @@ namespace Knot.NativePreview
         {
             if (layoutScale < 1 || layoutScale > 2) throw new ArgumentException("Invalid fixture layout scale.");
             fixtureMode = visualFixture; scale = visualFixture ? layoutScale : 1f; fixtureTrace = visualFixture ? trace : null;
-            session = new HostSessionController(OnUi, ApplyCurrentPresentation, ShowHelp, delegate(bool enabled) { if (enabled) lifecycleTimer.Start(); else lifecycleTimer.Stop(); });
+            session = new HostSessionController(OnUi, ApplyCurrentPresentation, ShowHelp, delegate(bool enabled) { if (enabled) lifecycleTimer.Start(); else lifecycleTimer.Stop(); }, delegate(bool awake) { if (powerMonitor != null) powerMonitor.SetKeepAwake(awake); });
             advertisedName = PreviewCopy.DiscoveryName(visualFixture ? "작업용 Windows" : Environment.MachineName);
             buildVersion = ReadBuildVersion();
             fileRootPath = visualFixture ? @"C:\Synthetic\Knot Files" : FileSharingOptions.DefaultRootPath;
@@ -291,6 +292,7 @@ namespace Knot.NativePreview
             if (!fixtureMode) {
                 BindActions(); qualityProfiles.SelectedIndex = NativePreferences.Quality;
                 session.LoadCertificateRequirements();
+                powerMonitor = new HostPowerMonitor(delegate { OnUi(delegate { session.OnEnvironmentRecovered(advertisedName, PrepareAudioForStart, RefreshSelectedAdapter, delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; }, delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; }); }); });
                 qualityProfiles.SelectedIndexChanged += delegate { NativePreferences.Quality = qualityProfiles.SelectedIndex; };
                 updates = new NativeUpdates(); updates.Changed += delegate { OnUi(UpdateUpdaterPresentation); };
                 updates.StartAutomaticChecks(); UpdateUpdaterPresentation();
@@ -312,6 +314,7 @@ namespace Knot.NativePreview
             FormClosing += delegate
             {
                 closing = true;
+                if (powerMonitor != null) { powerMonitor.Dispose(); powerMonitor = null; }
                 if (updates != null) updates.Dispose();
                 enrollmentCode.Text = ""; enrollmentCode.AccessibleName = "8자리 일회용 연결번호";
                 pin.Clear(); session.Shutdown();
@@ -756,32 +759,18 @@ namespace Knot.NativePreview
                 catch (Exception) { session.SetStatus("공유 폴더를 열지 못했어요. 표시한 경로를 탐색기에서 확인해주세요."); }
             };
         }
-        private void OnUi(Action action)
-        {
-            if (closing || IsDisposed || !IsHandleCreated) return;
-            try { BeginInvoke(new MethodInvoker(delegate { if (!closing && !IsDisposed) action(); })); } catch (InvalidOperationException) { }
-        }
-        private void StartShareFromButton()
-        {
-            session.StartShareFromButton(addresses.SelectedItem as AdapterChoice, legacyMode.Checked, SelectedQuality,
-                advertisedName, allowFiles.Checked, fileRootPath, PrepareAudioForStart, RefreshSelectedAdapter,
-                delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; },
-                delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; });
-        }
-        private bool PrepareAudioForStart(bool ownerInitiated)
-        {
-            // A fresh automatic host is a new run. Old registration/resume
-            // authority never opts the owner into playback capture.
-            if (!ownerInitiated) allowAudio.Checked = false;
-            return allowAudio.Checked;
-        }
+        private void OnUi(Action action) { if (!closing && !IsDisposed && IsHandleCreated) try { BeginInvoke(new MethodInvoker(delegate { if (!closing && !IsDisposed) action(); })); } catch (InvalidOperationException) { } }
+        private void StartShareFromButton() { session.StartShareFromButton(addresses.SelectedItem as AdapterChoice, legacyMode.Checked, SelectedQuality, advertisedName, allowFiles.Checked, fileRootPath, PrepareAudioForStart, RefreshSelectedAdapter, delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; }, delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; }); }
+        private bool PrepareAudioForStart(bool ownerInitiated) { if (!ownerInitiated) allowAudio.Checked = false; return allowAudio.Checked; }
         private bool RefreshSelectedAdapter()
         {
             AdapterChoice prior = addresses.SelectedItem as AdapterChoice;
+            IPAddress wantAddr = session.PreferredAdapterAddress ?? (prior != null ? prior.Address : null);
+            string wantName = session.PreferredAdapterName ?? (prior != null ? prior.Name : null);
             List<AdapterChoice> latest = ShareLifecycle.PrivateAddresses();
             addresses.Items.Clear();
             foreach (AdapterChoice item in latest) addresses.Items.Add(item);
-            int idx = ShareLifecycle.SelectPreferredAdapterIndex(latest, prior != null ? prior.Address : null);
+            int idx = ShareLifecycle.SelectPreferredAdapterIndex(latest, wantAddr, wantName);
             if (idx < 0) return false;
             addresses.SelectedIndex = idx;
             return true;

@@ -327,7 +327,12 @@ namespace Knot.NativePreview
                     }
                 }
             }
-            catch (ProtocolException error) { RecordTerminalFailure(error.Code); if (!Stopping) { SendError(error.Code); Notify(Guidance(error.GuidanceCategory)); } }
+            catch (ProtocolException error)
+            {
+                if (error.Code == "capture" && error.GuidanceCategory == "display" && IsRegisteredResumeEligible())
+                { if (!Stopping) SendError(error.Code); NotifyTransportEnded(Guidance(error.GuidanceCategory)); }
+                else { RecordTerminalFailure(error.Code); if (!Stopping) { SendError(error.Code); Notify(Guidance(error.GuidanceCategory)); } }
+            }
             catch (AuthenticationException) { RecordTerminalFailure(); if (!Stopping) Notify("TLS authentication failed. Create a new invitation."); }
             catch (IOException) { NotifyTransportEnded(); }
             catch (SocketException) { NotifyTransportEnded(); }

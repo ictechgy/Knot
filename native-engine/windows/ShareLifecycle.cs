@@ -25,7 +25,7 @@ namespace Knot.NativePreview
     /// </summary>
     internal static class ShareLifecycle
     {
-        internal static readonly int[] TransientRetryDelaysMs = new int[] { 1000, 2000, 4000 };
+        internal static readonly int[] TransientRetryDelaysMs = new int[] { 1000, 2000, 4000, 8000, 15000, 30000 };
 
         internal static List<AdapterChoice> PrivateAddresses()
         {
@@ -42,13 +42,18 @@ namespace Knot.NativePreview
             return AdapterChoice.Ordered(result);
         }
 
-        internal static int SelectPreferredAdapterIndex(List<AdapterChoice> choices, IPAddress preferred)
+        internal static int SelectPreferredAdapterIndex(List<AdapterChoice> choices, IPAddress preferred, string preferredName = null)
         {
             if (choices == null || choices.Count == 0) return -1;
             if (preferred != null)
             {
                 for (int i = 0; i < choices.Count; ++i)
                     if (choices[i].Address.Equals(preferred)) return i;
+            }
+            if (!string.IsNullOrEmpty(preferredName))
+            {
+                for (int i = 0; i < choices.Count; ++i)
+                    if (string.Equals(choices[i].Name, preferredName, StringComparison.OrdinalIgnoreCase)) return i;
             }
             return 0;
         }
@@ -84,22 +89,26 @@ namespace Knot.NativePreview
         internal static bool ShouldRetry(ShareResumeOutcome outcome, int attempt, out int delayMs)
         {
             delayMs = 0;
-            if (attempt < 0 || attempt >= TransientRetryDelaysMs.Length) return false;
-            if (outcome != ShareResumeOutcome.AdapterUnavailable && outcome != ShareResumeOutcome.StartFailed)
+            if (attempt < 0) return false;
+            if (outcome != ShareResumeOutcome.AdapterUnavailable &&
+                outcome != ShareResumeOutcome.StartFailed &&
+                outcome != ShareResumeOutcome.StoreUnavailable)
                 return false;
-            delayMs = TransientRetryDelaysMs[attempt];
+            int idx = attempt < TransientRetryDelaysMs.Length ? attempt : TransientRetryDelaysMs.Length - 1;
+            delayMs = TransientRetryDelaysMs[idx];
             return true;
         }
 
-        internal static void ScheduleTransientRetry(ShareResumeOutcome outcome, int attempt, Action onRetry)
+        internal static Timer ScheduleTransientRetry(ShareResumeOutcome outcome, int attempt, Action onRetry)
         {
             int delayMs;
-            if (onRetry == null || !ShouldRetry(outcome, attempt, out delayMs)) return;
+            if (onRetry == null || !ShouldRetry(outcome, attempt, out delayMs)) return null;
             Timer retry = null;
             retry = new Timer(delegate {
                 if (retry != null) retry.Dispose();
                 onRetry();
             }, null, delayMs, Timeout.Infinite);
+            return retry;
         }
 
         internal static string StartFailureGuidance(Exception error, out bool renewalRequired, out bool compatibilityRequired)

@@ -17,6 +17,7 @@ extension SessionModel {
         guard !isSystemSleeping, !active, recoveryDevice == device else { return }
         let (delay, nextAttempt) = NativeRecoveryPolicy.nextBackoff(attempt: reconnectAttempt)
         reconnectAttempt = nextAttempt
+        nextReconnectAt = Date().addingTimeInterval(TimeInterval(delay))
         beginConnectionActivity()
         status = NativeSessionStatusFormatter.reconnectScheduled(delaySeconds: delay)
         let run = identity
@@ -25,9 +26,17 @@ extension SessionModel {
             do { try await self.waitForReconnect(.seconds(delay)) } catch { return }
             guard self.identity == run, !Task.isCancelled, !self.isSystemSleeping,
                   !self.active, self.recoveryDevice == device else { return }
-            self.reconnectTask = nil; self.beginTrustedConnection(device)
+            self.reconnectTask = nil; self.nextReconnectAt = nil; self.beginTrustedConnection(device)
         }
         recordRecovery(.retryScheduled)
+    }
+
+    func retryNow() {
+        guard !isSystemSleeping, !active, hasPendingReconnect, let device = recoveryDevice else { return }
+        reconnectTask?.cancel(); reconnectTask = nil
+        wakeReconnectTask?.cancel(); wakeReconnectTask = nil
+        nextReconnectAt = nil
+        beginTrustedConnection(device)
     }
 
     func transportFailed(reason: NativeConnectionIssue = .transport) {
@@ -50,6 +59,7 @@ extension SessionModel {
         if case .suspended = registeredRecovery { cancelledWake = true }
         else { cancelledWake = wakeReconnectTask != nil }
         registeredRecovery = nil
+        nextReconnectAt = nil
         reconnectTask?.cancel(); reconnectTask = nil
         wakeReconnectTask?.cancel(); wakeReconnectTask = nil
         if cancelledRetry { recordRecovery(.retryCancelled) }

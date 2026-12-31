@@ -78,6 +78,7 @@ final class SessionModel: ObservableObject {
     // this explicit intent authorizes automatic recovery of the current PC.
     var registeredRecovery: NativeRegisteredRecovery?
     @Published var isSystemSleeping = false
+    @Published var nextReconnectAt: Date?
     var reconnectAttempt = 0
     var reconnectAttemptCount: Int { reconnectAttempt }
     var hasPendingReconnect: Bool {
@@ -347,7 +348,10 @@ final class SessionModel: ObservableObject {
             presentationBackpressureSince = nil; displayBehind = false
             if beganStreaming {
                 phase = .streaming
-                if selectedTrustedDevice != nil { reconnectAttempt = 0 }
+                if selectedTrustedDevice != nil {
+                    reconnectAttempt = 0
+                    persistAuthenticatedEndpointIfChanged()
+                }
             }
             if statusChanged { updateStreamingStatus() }
             if beganStreaming, let pending = pendingRegistration { registerConnectedDevice(pending) }

@@ -88,8 +88,17 @@ namespace Knot.NativePreview
             finally { lock (gate) trustedRevocationPending = false; }
         }
 
+        private bool IsRegisteredResumeEligible()
+        {
+            lock (gate) return registeredSession || registrationUsed || registeredAvailable;
+        }
+
         private string IssueTrustedGrant(IPAddress peer, string name)
         {
+            // While Windows is locked or on a non-Default input desktop, decline with
+            // transient "busy" instead of opening 48631 into a failing capture session.
+            // Port 48635 stays alive and Mac keeps automatic reconnect backoff cleanly.
+            if (!pausedDesktopAllowed()) throw new ProtocolException("busy");
             lock (gate)
             {
                 if (isStopped || isClaimed || !enrollmentMode || !IsAllowedPeer(peer)) throw new ProtocolException("busy");

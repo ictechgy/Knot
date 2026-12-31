@@ -62,7 +62,15 @@ extension SessionModel {
     }
 
     func connectSaved(_ id: String) {
-        guard !active, !isSystemSleeping, !isAuthorizingSavedDeviceStorage, let device = savedDevices.first(where: { $0.id == id }) else { return }
+        if isSystemSleeping {
+            status = "Mac이 잠자기에서 복귀 중이에요. 잠시 후 다시 연결해 주세요."
+            return
+        }
+        if isAuthorizingSavedDeviceStorage {
+            status = "키체인 접근 확인이 끝난 뒤 다시 연결해 주세요."
+            return
+        }
+        guard !active, let device = savedDevices.first(where: { $0.id == id }) else { return }
         clearAutomaticRecovery(); endConnectionActivity(); reconnectAttempt = 0
         guard Invitation.validViewerLabel(viewerLabel) else {
             phase = .failed; status = NativeSessionStatusFormatter.invalidViewerLabel; return
@@ -71,6 +79,23 @@ extension SessionModel {
         registrationNeedsRetry = false; savedDeviceStorageMessage = nil
         selectedTrustedDevice = device; authenticatedRecoveryEndpoint = nil; recoveryCredential = .saved; pendingRegistration = nil
         beginTrustedConnection(device)
+    }
+
+    func persistAuthenticatedEndpointIfChanged() {
+        guard let existing = selectedTrustedDevice,
+              let updated = authenticatedRecoveryEndpoint,
+              updated.hasSameCredential(as: existing),
+              updated.address != existing.address else { return }
+        var nextDevices = savedDevices
+        guard let idx = nextDevices.firstIndex(where: { $0.id == existing.id }) else { return }
+        nextDevices[idx] = updated
+        savedDevices = nextDevices
+        selectedTrustedDevice = updated
+        authenticatedRecoveryEndpoint = nil
+        recoveryCredential = .saved
+        if autoReconnect { registeredRecovery = .current(updated) }
+        guard !isAuthorizingSavedDeviceStorage else { return }
+        try? saveSavedDevices(nextDevices)
     }
 
     func prepareForNewTarget() {
@@ -84,6 +109,7 @@ extension SessionModel {
         guard !active, !isSystemSleeping,
               let authorization = selectedTrustedDevice, savedDevices.contains(authorization),
               device.hasSameCredential(as: authorization) else { return }
+        nextReconnectAt = nil
         beginConnectionActivity()
         registeredRecovery = autoReconnect ? .current(authorization) : nil
         let id = UUID(); identity = id; phase = .connecting
@@ -169,7 +195,12 @@ extension SessionModel {
                     try await registerDevice(device, viewerLabel, invitation)
                     remoteRegistered = true
                     guard let self, self.identity == run, !Task.isCancelled else {
-                        if let client = try? makeTrustedClient(device, viewerLabel) { _ = try? await client.connect(revoke: true) }
+                        // Run compensation detached so cancellation of registrationTask does not abort the revoke network call.
+                        Task.detached { [makeTrustedClient, viewerLabel] in
+                            if let client = try? makeTrustedClient(device, viewerLabel) {
+                                _ = try? await client.connect(revoke: true)
+                            }
+                        }
                         return
                     }
                     stage = .localWrite
@@ -185,6 +216,7 @@ extension SessionModel {
                     self.recordRecovery(.registrationSaved)
                     self.updateStreamingStatus()
                 } catch {
+                    let isRestorePolicyOnly = (error as? NativeDeviceKeychainFailure)?.operation == .restoreInteractionPolicy
                     if let self, self.identity == run, !Task.isCancelled {
                         self.registrationNeedsRetry = true
                         if stage != .remoteRegister { self.noteDeviceStorageFailure(error) }
@@ -193,15 +225,19 @@ extension SessionModel {
                         self.registrationTask = nil; self.recordRecovery(.registrationFailed)
                     }
                     // Only compensate when local persistence itself failed (never on readback
-                    // failure where the credential was already saved and awaits foreground ACL).
-                    if remoteRegistered && stage == .localWrite {
-                        Task { [weak self, makeTrustedClient, viewerLabel] in
-                            guard let client = try? makeTrustedClient(device, viewerLabel),
-                                  (try? await client.connect(revoke: true)) != nil else { return }
-                            guard let self, self.identity == run, self.registrationNeedsRetry else { return }
-                            let updated = NativeRecoveryPolicy.registrationFailureMessage(
-                                stage: .localWrite, error: error, compensationRevoked: true)
-                            self.savedDeviceStorageMessage = updated; self.status = updated
+                    // or post-write policy restore where the credential was already saved).
+                    if remoteRegistered && stage == .localWrite && !isRestorePolicyOnly {
+                        Task.detached { [weak self, makeTrustedClient, viewerLabel] in
+                            guard let client = try? makeTrustedClient(device, viewerLabel) else { return }
+                            do {
+                                _ = try await client.connect(revoke: true)
+                                await MainActor.run {
+                                    guard let self, self.identity == run, self.registrationNeedsRetry else { return }
+                                    let updated = NativeRecoveryPolicy.registrationFailureMessage(
+                                        stage: .localWrite, error: error, compensationRevoked: true)
+                                    self.savedDeviceStorageMessage = updated; self.status = updated
+                                }
+                            } catch {}
                         }
                     }
                 }

@@ -79,7 +79,9 @@ enum NativeRecoveryPolicy {
     }
 
     static func shouldRetryHostError(phaseIsApproval: Bool, hasRecoveryDevice: Bool, code: String) -> Bool {
-        phaseIsApproval && hasRecoveryDevice && (code == "timeout" || code == "busy")
+        guard hasRecoveryDevice else { return false }
+        if code == "capture" || code == "display" { return true }
+        return phaseIsApproval && (code == "timeout" || code == "busy")
     }
 
     static func issue(forHostErrorCode code: String) -> NativeConnectionIssue {
