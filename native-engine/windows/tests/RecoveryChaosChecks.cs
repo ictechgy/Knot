@@ -227,16 +227,46 @@ namespace Knot.NativePreview
                 syntheticPausedDesktopAllowed: delegate { return System.Threading.Interlocked.CompareExchange(ref desktopUnlocked, 0, 0) == 1; }))
             {
                 lockedHost.Start();
-                Packet busy = IntegratedTrustedRequest(lockedHost, TrustId(1), lockKey, "connect");
-                Check(busy.Kind == 127 && StrictJson.Utf8.GetString(busy.Payload).Contains("busy"));
+                Packet busy = ChaosTrustedConnect(lockedHost, TrustId(1), lockKey);
+                Check(busy.Kind == 127 && StrictJson.String(StrictJson.Parse(busy.Payload, "code"), "code") == "busy");
                 Check(!lockedHost.WaitStopped(80) && lockedHost.HasRegisteredDevices && lockMedia.Opened == 0);
                 System.Threading.Interlocked.Exchange(ref desktopUnlocked, 1);
-                Packet granted = IntegratedTrustedRequest(lockedHost, TrustId(1), lockKey, "connect");
+                Packet granted = ChaosTrustedConnect(lockedHost, TrustId(1), lockKey);
                 Check(granted.Kind == 1 && StrictJson.Utf8.GetString(granted.Payload).Contains("invitation"));
                 lockedHost.Stop();
                 Check(lockedHost.WaitStopped(4000));
             }
             Array.Clear(lockKey, 0, lockKey.Length);
+        }
+
+        private static Packet ChaosTrustedConnect(HostServer host, string id, byte[] key)
+        {
+            using (System.Net.Sockets.TcpClient client = new System.Net.Sockets.TcpClient())
+            {
+                client.Connect(IPAddress.Loopback, host.TrustedPort);
+                client.ReceiveTimeout = client.SendTimeout = 3000;
+                using (System.Net.Security.SslStream tls = new System.Net.Security.SslStream(client.GetStream(), false,
+                    delegate(object sender, System.Security.Cryptography.X509Certificates.X509Certificate peer, System.Security.Cryptography.X509Certificates.X509Chain chain, System.Net.Security.SslPolicyErrors errors)
+                    { return RunCertificate.VerifyPinned(peer, errors, host.Pin); }))
+                {
+                    tls.AuthenticateAsClient("knot-native", null, System.Security.Authentication.SslProtocols.Tls12, false);
+                    TrustedWrite(tls, "{\"op\":\"connect\",\"id\":" + StrictJson.Quote(id) + ",\"name\":\"Synthetic Mac\",\"value\":\"\",\"key\":\"\"}");
+                    Packet challenge = ReadRawTrustedPacket(tls);
+                    Check(challenge.Kind == 1);
+                    string nonce = StrictJson.String(StrictJson.Parse(challenge.Payload, "nonce"), "nonce");
+                    byte[] proof = NativeTrustedDevices.Proof(key, id, nonce, "Synthetic Mac", host.Pin, "connect");
+                    TrustedWrite(tls, "{\"proof\":" + StrictJson.Quote(NativeProtocol.Base64Url(proof)) + "}");
+                    return ReadRawTrustedPacket(tls);
+                }
+            }
+        }
+
+        private static Packet ReadRawTrustedPacket(System.IO.Stream stream)
+        {
+            byte[] header = NativeProtocol.ReadExactly(stream, 5);
+            uint length = NativeProtocol.U32(header, 1);
+            Check(length > 0 && length <= 4096);
+            return new Packet(header[0], NativeProtocol.ReadExactly(stream, (int)length));
         }
     }
 }
