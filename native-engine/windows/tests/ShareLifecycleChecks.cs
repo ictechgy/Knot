@@ -103,6 +103,24 @@ namespace Knot.NativePreview
             Check(!ShareLifecycle.TryResolveUpdateResume(validResume, 200, choices, noDev, out resolvedAdapter, out resolvedScope));
             Check(ShareLifecycle.TryResolveUpdateResume(validResume, 200, choices, hasDev, out resolvedAdapter, out resolvedScope));
             Check(resolvedAdapter != null && resolvedAdapter.Address.ToString() == "100.64.0.5" && resolvedScope.RootName == "KnotShared");
+
+            HostLayoutMetrics wideIdle = HostLayoutMetrics.Compute(1040, 740, 1f, HostViewPhase.Idle, false);
+            Check(!wideIdle.Compact && wideIdle.ShowRail && wideIdle.ShowIllustration && wideIdle.SidebarWidth == 204 && wideIdle.FooterMinHeight == 88);
+            HostLayoutMetrics compactSharing = HostLayoutMetrics.Compute(800, 600, 1f, HostViewPhase.Sharing, true);
+            Check(compactSharing.Compact && !compactSharing.ShowRail && !compactSharing.ShowNetworkCard && !compactSharing.ShowStateTitle && compactSharing.SidebarWidth == 0);
+            HostLayoutMetrics scaledCompact = HostLayoutMetrics.Compute(1400, 900, 2f, HostViewPhase.Invitation, true);
+            Check(scaledCompact.Compact && scaledCompact.ShowStateDescription && scaledCompact.EnrollmentCodeHeight == 92);
+
+            int stateNotifies = 0;
+            HostSessionController controller = new HostSessionController(
+                delegate(Action a) { a(); }, delegate { ++stateNotifies; }, delegate(bool _) { }, delegate(bool _) { });
+            controller.InitializeStartupState(true);
+            HostViewSnapshot startSnap = controller.BuildSnapshot(true, false);
+            Check(startSnap.Phase == HostViewPhase.Idle && startSnap.EnrollmentMode && !startSnap.RunPresent);
+            controller.FailShareStart("failed-start");
+            Check(controller.BuildSnapshot(true, false).Phase == HostViewPhase.Failed && stateNotifies == 1);
+            controller.InitializeStartupState(false);
+            Check(controller.BuildSnapshot(false, true).Phase == HostViewPhase.Failed && !controller.BuildSnapshot(false, true).EnrollmentMode);
         }
     }
 }

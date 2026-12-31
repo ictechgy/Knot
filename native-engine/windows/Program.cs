@@ -39,8 +39,6 @@ namespace Knot.NativePreview
     internal sealed class PreviewForm : Form
     {
         private NativeUpdates updates;
-        private bool shareRequested;
-        private bool certificateCompatibilityRequired, certificateRenewalRequired;
         private Label updateNotice;
         private PreviewButton updateAction;
         private readonly float scale;
@@ -76,17 +74,13 @@ namespace Knot.NativePreview
         // Control.Visible includes ancestor visibility. Track the requested local
         // value so hidden pages do not repeatedly invalidate WinForms layout.
         private readonly Dictionary<Control, bool> localVisibility = new Dictionary<Control, bool>();
-        private readonly RunPresentation presentation = new RunPresentation();
+        private readonly HostSessionController session;
         private readonly Timer lifecycleTimer = new Timer();
         private Icon ownedIcon;
         private KnotBrandMark brandMark, compactBrandMark;
-        private HostServer server;
-        private HostViewPhase phase;
         private HostViewSnapshot fixture;
-        private string rawStatus = "";
-        private string rawFileStatus = "";
         private string fixtureCode = "";
-        private bool closing, helpVisible, networkExpanded, settingWrapWidths, invitationAvailable, responsiveLayout, compactMode, densityApplied;
+        private bool closing, helpVisible, networkExpanded, settingWrapWidths, responsiveLayout, compactMode, densityApplied;
 
         internal PreviewForm() : this(ShareLifecycle.PrivateAddresses(), false, null, 1f) { }
 
@@ -96,6 +90,7 @@ namespace Knot.NativePreview
         {
             if (layoutScale < 1 || layoutScale > 2) throw new ArgumentException("Invalid fixture layout scale.");
             fixtureMode = visualFixture; scale = visualFixture ? layoutScale : 1f; fixtureTrace = visualFixture ? trace : null;
+            session = new HostSessionController(OnUi, ApplyCurrentPresentation, ShowHelp, delegate(bool enabled) { if (enabled) lifecycleTimer.Start(); else lifecycleTimer.Stop(); });
             advertisedName = PreviewCopy.DiscoveryName(visualFixture ? "작업용 Windows" : Environment.MachineName);
             buildVersion = ReadBuildVersion();
             fileRootPath = visualFixture ? @"C:\Synthetic\Knot Files" : FileSharingOptions.DefaultRootPath;
@@ -271,9 +266,9 @@ namespace Knot.NativePreview
             compactDesktopNavigation.Click += delegate { ShowHelp(false); };
             compactHelpNavigation.Click += delegate { ShowHelp(true); };
             networkDisclosure.Click += delegate { networkExpanded = !networkExpanded; SetViewVisible(networkSettings, networkExpanded); ApplyCurrentPresentation(); };
-            legacyMode.CheckedChanged += delegate { if (server == null) ApplyCurrentPresentation(); };
+            legacyMode.CheckedChanged += delegate { if (!session.HasServer) ApplyCurrentPresentation(); };
             addresses.SelectedIndexChanged += delegate { UpdateNetwork(); };
-            allowFiles.CheckedChanged += delegate { if (server == null) rawFileStatus = ""; ApplyCurrentPresentation(); };
+            allowFiles.CheckedChanged += delegate { session.ClearFileStatusIfIdle(); ApplyCurrentPresentation(); };
             SizeChanged += delegate { ApplyResponsiveLayout(); UpdateWrapWidths(); };
             Shown += delegate
             {
@@ -292,24 +287,10 @@ namespace Knot.NativePreview
             // Re-entering full layout from their SizeChanged callbacks creates
             // deferred AutoSize/scrollbar feedback, especially on hidden pages.
             lifecycleTimer.Interval = 250;
-            lifecycleTimer.Tick += delegate
-            {
-                if (server == null) return;
-                HostViewPhase before = phase;
-                HostEnrollmentState enrollmentState = server.EnrollmentState;
-                phase = PreviewCopy.ReconcileEnrollmentPhase(phase, enrollmentState,
-                    presentation.IsCurrent(server.Identity) && server.IsActive);
-                if (phase == HostViewPhase.RegisteredWaiting)
-                { invitationAvailable = false; if (before != phase) rawStatus = EnrollmentGuidance.RegisteredWaiting; }
-                else if (phase == HostViewPhase.Invitation && before != phase && enrollmentState == HostEnrollmentState.Number)
-                { invitationAvailable = true; rawStatus = EnrollmentGuidance.Ready; }
-                else if (phase == HostViewPhase.Stopping) invitationAvailable = false;
-                if (before != phase) ApplyCurrentPresentation();
-            };
+            lifecycleTimer.Tick += delegate { session.TickEnrollmentLifecycle(); };
             if (!fixtureMode) {
                 BindActions(); qualityProfiles.SelectedIndex = NativePreferences.Quality;
-                try { certificateRenewalRequired = RunCertificate.RequiresRenewal(); if (!certificateRenewalRequired) certificateCompatibilityRequired = RunCertificate.RequiresCompatibilityMigration(); }
-                catch { /* StartShare reports a stored-identity failure without replacing it. */ }
+                session.LoadCertificateRequirements();
                 qualityProfiles.SelectedIndexChanged += delegate { NativePreferences.Quality = qualityProfiles.SelectedIndex; };
                 updates = new NativeUpdates(); updates.Changed += delegate { OnUi(UpdateUpdaterPresentation); };
                 updates.StartAutomaticChecks(); UpdateUpdaterPresentation();
@@ -324,24 +305,23 @@ namespace Knot.NativePreview
                         addresses.SelectedItem = restoredAdapter;
                         fileRootPath = updateResume.FileRootPath; fileRootName = scope.RootName;
                         allowFiles.Checked = updateResume.AllowFiles;
-                        ApplyCurrentPresentation(); StartShare();
+                        ApplyCurrentPresentation(); StartShare(false);
                     } catch { }
                 };
             }
             FormClosing += delegate
             {
-                closing = true; shareRequested = false; lifecycleTimer.Stop();
+                closing = true;
                 if (updates != null) updates.Dispose();
                 enrollmentCode.Text = ""; enrollmentCode.AccessibleName = "8자리 일회용 연결번호";
-                if (server != null) { presentation.Clear(server.Identity); pin.Clear(); server.Dispose(); server = null; }
+                pin.Clear(); session.Shutdown();
             };
             FormClosed += delegate
             {
                 lifecycleTimer.Dispose();
                 if (ownedIcon != null) { ownedIcon.Dispose(); ownedIcon = null; }
             };
-            phase = addresses.Items.Count > 0 ? HostViewPhase.Idle : HostViewPhase.Failed;
-            rawStatus = addresses.Items.Count > 0 ? "먼저 이 Windows에서 공유를 시작한 뒤, Mac에서 이 PC를 찾아 선택하세요." : "사용할 수 있는 사설 네트워크가 없어요. Wi-Fi나 Tailscale 연결을 확인해주세요.";
+            session.InitializeStartupState(addresses.Items.Count > 0);
             UpdateNetwork(); ShowHelp(false); ApplyCurrentPresentation();
         }
 
@@ -493,63 +473,60 @@ namespace Knot.NativePreview
             {
                 TraceFixture("responsive-enter");
                 HostViewSnapshot view = CurrentSnapshot();
-                bool compact = ClientSize.Width / CurrentLayoutScale < 920 || ClientSize.Height / CurrentLayoutScale < 680;
-                bool idle = view.Phase == HostViewPhase.Idle || view.Phase == HostViewPhase.Stopped || view.Phase == HostViewPhase.Failed;
-                if (!densityApplied || compactMode != compact)
+                HostLayoutMetrics m = HostLayoutMetrics.Compute(ClientSize.Width, ClientSize.Height, CurrentLayoutScale, view.Phase, view.RunPresent);
+                if (!densityApplied || compactMode != m.Compact)
                 {
-                    SetOwnedFont(stateTitle, PreviewStyle.Type(compact ? 14 : 17, FontStyle.Bold, scale));
-                    SetOwnedFont(requestName, PreviewStyle.Type(compact ? 9.5f : 13, FontStyle.Bold, scale));
-                    SetOwnedFont(requestAddress, PreviewStyle.Type(compact ? 9.5f : 10.5f, FontStyle.Regular, scale));
-                    SetOwnedFont(trustTitle, PreviewStyle.Type(compact ? 8.5f : 9, FontStyle.Bold, scale));
-                    SetOwnedFont(enrollmentCode, new Font("Consolas", (compact ? 22 : 30) * scale, FontStyle.Bold));
-                    SetOwnedFont(stop, PreviewStyle.Type(compact ? 9.5f : 10.5f, FontStyle.Bold, scale));
-                    SetOwnedFont(pin, new Font("Consolas", (compact ? 9 : 10) * scale));
+                    SetOwnedFont(stateTitle, PreviewStyle.Type(m.StateTitleFontSize, FontStyle.Bold, scale));
+                    SetOwnedFont(requestName, PreviewStyle.Type(m.RequestNameFontSize, FontStyle.Bold, scale));
+                    SetOwnedFont(requestAddress, PreviewStyle.Type(m.RequestAddressFontSize, FontStyle.Regular, scale));
+                    SetOwnedFont(trustTitle, PreviewStyle.Type(m.TrustTitleFontSize, FontStyle.Bold, scale));
+                    SetOwnedFont(enrollmentCode, new Font("Consolas", m.EnrollmentCodeFontSize * scale, FontStyle.Bold));
+                    SetOwnedFont(stop, PreviewStyle.Type(m.ActionFontSize, FontStyle.Bold, scale));
+                    SetOwnedFont(pin, new Font("Consolas", m.PinFontSize * scale));
                     foreach (PreviewButton action in new PreviewButton[] { share, copy, approve, decline })
                     {
-                        SetOwnedFont(action, PreviewStyle.Type(compact ? 9.5f : 10.5f, FontStyle.Bold, scale));
-                        action.MinimumSize = new Size(0, R(compact ? 36 : 44));
-                        action.Padding = compact ? new Padding(R(12), R(8), R(12), R(8)) : new Padding(R(18), R(10), R(18), R(10));
+                        SetOwnedFont(action, PreviewStyle.Type(m.ActionFontSize, FontStyle.Bold, scale));
+                        action.MinimumSize = new Size(0, m.ActionMinHeight);
+                        action.Padding = new Padding(m.ActionPadH, m.ActionPadV, m.ActionPadH, m.ActionPadV);
                     }
                     densityApplied = true;
                 }
-                compactMode = compact;
-                enrollmentCode.Height = R(compact ? 46 : 60);
-                SetViewVisible(rail, !compact); shell.ColumnStyles[0].Width = compact ? 0 : R(204);
-                SetViewVisible(compactNavigation, compact); SetViewVisible(headerTitle, !compact); SetViewVisible(headerSubtitle, !compact);
-                header.Padding = compact ? new Padding(R(16), R(8), R(16), R(6)) : new Padding(R(32), R(28), R(32), R(20));
-                badge.Margin = new Padding(0, R(compact ? 4 : 12), 0, 0);
-                body.Padding = helpBody.Padding = new Padding(R(compact ? 16 : 32), 0, R(compact ? 16 : 32), R(compact ? 12 : 20));
-                taskCard.Padding = networkCard.Padding = qualityCard.Padding = filesCard.Padding = new Padding(R(compact ? 12 : 24));
-                taskCard.Margin = networkCard.Margin = qualityCard.Margin = filesCard.Margin = new Padding(0, 0, 0, R(compact ? 12 : 16));
+                compactMode = m.Compact;
+                enrollmentCode.Height = m.EnrollmentCodeHeight;
+                SetViewVisible(rail, m.ShowRail); shell.ColumnStyles[0].Width = m.SidebarWidth;
+                SetViewVisible(compactNavigation, m.Compact); SetViewVisible(headerTitle, !m.Compact); SetViewVisible(headerSubtitle, !m.Compact);
+                header.Padding = new Padding(m.HeaderPadH, m.HeaderPadTop, m.HeaderPadH, m.HeaderPadBottom);
+                badge.Margin = new Padding(0, m.BadgeTopMargin, 0, 0);
+                body.Padding = helpBody.Padding = new Padding(m.BodyPadH, 0, m.BodyPadH, m.BodyPadBottom);
+                taskCard.Padding = networkCard.Padding = qualityCard.Padding = filesCard.Padding = new Padding(m.CardPadding);
+                taskCard.Margin = networkCard.Margin = qualityCard.Margin = filesCard.Margin = new Padding(0, 0, 0, m.CardBottomMargin);
                 foreach (Control control in helpBody.Controls)
                 {
                     PreviewCard card = control as PreviewCard;
-                    if (card != null) { card.Padding = new Padding(R(compact ? 12 : 24)); card.Margin = new Padding(0, 0, 0, R(compact ? 12 : 16)); }
+                    if (card != null) { card.Padding = new Padding(m.CardPadding); card.Margin = new Padding(0, 0, 0, m.CardBottomMargin); }
                 }
-                SetViewVisible(illustration, idle && !compact); SetViewVisible(stateStep, !compact);
-                SetViewVisible(stateTitle, !compact || idle);
-                SetViewVisible(stateDescription, !compact || idle || view.Phase == HostViewPhase.Invitation);
-                stateTitle.Margin = new Padding(0, 0, 0, R(compact ? 8 : 10));
-                stateDescription.Margin = new Padding(0, 0, 0, R(compact ? 12 : 20));
-                hostIdentity.Margin = new Padding(0, 0, 0, R(compact ? 8 : 12));
-                numberLifetime.Margin = new Padding(0, 0, 0, R(compact ? 8 : 12));
+                SetViewVisible(illustration, m.ShowIllustration); SetViewVisible(stateStep, m.ShowStateStep);
+                SetViewVisible(stateTitle, m.ShowStateTitle); SetViewVisible(stateDescription, m.ShowStateDescription);
+                stateTitle.Margin = new Padding(0, 0, 0, m.StateTitleBottomMargin);
+                stateDescription.Margin = new Padding(0, 0, 0, m.StateDescriptionBottomMargin);
+                hostIdentity.Margin = new Padding(0, 0, 0, m.IdentityBottomMargin);
+                numberLifetime.Margin = new Padding(0, 0, 0, m.IdentityBottomMargin);
                 requestName.Margin = new Padding(0, 0, 0, R(4)); requestAddress.Margin = new Padding(0, 0, 0, R(6));
-                SetViewVisible(requestWarning, view.Phase == HostViewPhase.Request && !compact);
-                trustPanel.Margin = new Padding(0, 0, 0, R(compact ? 8 : 18));
-                SetViewVisible(networkCard, !compact || !view.RunPresent);
-                SetViewVisible(privacy, !compact || idle);
-                stop.MinimumSize = new Size(0, R(compact ? 36 : 44));
-                stop.Padding = compact ? new Padding(R(12), R(8), R(12), R(8)) : new Padding(R(18), R(10), R(18), R(10));
-                footer.Padding = compact ? new Padding(R(16), R(10), R(16), R(10)) : new Padding(R(32), R(18), R(32), R(18));
-                status.Margin = new Padding(0, R(2), R(compact ? 12 : 18), 0);
+                SetViewVisible(requestWarning, m.ShowRequestWarning);
+                trustPanel.Margin = new Padding(0, 0, 0, m.TrustPanelBottomMargin);
+                SetViewVisible(networkCard, m.ShowNetworkCard); SetViewVisible(privacy, m.ShowPrivacy);
+                stop.MinimumSize = new Size(0, m.ActionMinHeight);
+                stop.Padding = new Padding(m.ActionPadH, m.ActionPadV, m.ActionPadH, m.ActionPadV);
+                footer.Padding = new Padding(m.FooterPadH, m.FooterPadV, m.FooterPadH, m.FooterPadV);
+                status.Margin = new Padding(0, R(2), m.StatusRightMargin, 0);
                 TraceFixture("responsive-before-shell"); shell.PerformLayout(); TraceFixture("responsive-after-shell");
                 header.PerformLayout(); TraceFixture("responsive-after-header"); UpdateWrapWidths(); TraceFixture("responsive-after-wrap");
-                if (!helpVisible) trustPanel.SetMetrics(R(compact ? 4 : 8), R(24), R(8));
+                if (!helpVisible) trustPanel.SetMetrics(m.TrustTitleGap, m.TrustMinPinHeight, m.TrustPadding);
                 TraceFixture("responsive-after-trust");
                 Size stopSize = view.RunPresent ? stop.GetPreferredSize(Size.Empty) : Size.Empty;
                 int statusWidth = main.ClientSize.Width - footer.Padding.Horizontal - stopSize.Width - status.Margin.Horizontal;
                 int contentHeight = Math.Max(stopSize.Height, StatusTextHeight(statusWidth) + status.Margin.Vertical + R(4));
-                int footerHeight = Math.Max(R(compact ? 64 : 88), contentHeight + footer.Padding.Vertical);
+                int footerHeight = Math.Max(m.FooterMinHeight, contentHeight + footer.Padding.Vertical);
                 if (footer.Height != footerHeight) footer.Height = footerHeight;
                 footer.PerformLayout();
                 TraceFixture("responsive-after-footer");
@@ -590,20 +567,18 @@ namespace Knot.NativePreview
         private HostViewSnapshot CurrentSnapshot()
         {
             if (fixtureMode && fixture != null) return fixture;
-            ApprovalMetadata approval = presentation.Approval;
-                return new HostViewSnapshot(phase, addresses.Items.Count > 0, server != null, presentation.Pin,
-                approval == null ? "" : approval.ClaimedViewerLabel, approval == null ? "" : approval.ObservedRemoteIPv4,
-                PreviewCopy.Status(rawStatus), invitationAvailable, server == null ? !legacyMode.Checked : server.UsesEnrollment);
+            return session.BuildSnapshot(addresses.Items.Count > 0, legacyMode.Checked);
         }
         private void ApplyCurrentPresentation() { ApplyPresentation(CurrentSnapshot()); }
         private void ApplyPresentation(HostViewSnapshot view)
         {
             bool idle = view.Phase == HostViewPhase.Idle || view.Phase == HostViewPhase.Stopped || view.Phase == HostViewPhase.Failed;
-            bool certificateConversion = idle && !view.RunPresent && !legacyMode.Checked && certificateCompatibilityRequired;
-            bool certificateRenewal = idle && !view.RunPresent && !legacyMode.Checked && certificateRenewalRequired;
-            string rawCode = fixtureMode ? fixtureCode : server == null ? "" : server.EnrollmentCode;
+            bool certificateConversion = idle && !view.RunPresent && !legacyMode.Checked && session.CertificateCompatibilityRequired;
+            bool certificateRenewal = idle && !view.RunPresent && !legacyMode.Checked && session.CertificateRenewalRequired;
+            string rawCode = fixtureMode ? fixtureCode : session.CurrentEnrollmentCode;
+            string fileStatus = session.RawFileStatus;
             HostPresentationCopy text = HostPresentationCopy.Build(view, rawCode, allowFiles.Checked, allowAudio.Checked,
-                certificateRenewal, certificateConversion, fileRootName, fileRootPath, rawFileStatus);
+                certificateRenewal, certificateConversion, fileRootName, fileRootPath, fileStatus);
             privacy.Text = text.Privacy;
             badge.Text = text.Badge;
             badge.ForeColor = view.Phase == HostViewPhase.Failed ? PreviewStyle.Warning : PreviewStyle.Muted;
@@ -632,9 +607,9 @@ namespace Knot.NativePreview
             allowAudio.Enabled = !view.RunPresent;
             chooseFileFolder.Visible = !view.RunPresent;
             openFileFolder.Visible = view.RunPresent && view.Phase == HostViewPhase.Sharing && allowFiles.Checked;
-            openFileFolder.Enabled = rawFileStatus.Length == 0;
+            openFileFolder.Enabled = fileStatus.Length == 0;
             fileFolderValue.Text = text.FileFolderValue; fileFolderHint.Text = text.FileFolderHint;
-            fileFolderHint.ForeColor = rawFileStatus.Length == 0 ? PreviewStyle.Muted : PreviewStyle.Warning;
+            fileFolderHint.ForeColor = fileStatus.Length == 0 ? PreviewStyle.Muted : PreviewStyle.Warning;
             SetViewVisible(filesCard, text.Idle || view.Phase == HostViewPhase.Sharing);
             if (status.Text != view.Status) status.Text = view.Status;
             ApplyResponsiveLayout(); UpdateWrapWidths();
@@ -661,7 +636,7 @@ namespace Knot.NativePreview
         internal void SetFixtureCertificateCompatibility(bool required)
         {
             if (!fixtureMode) throw new InvalidOperationException("Synthetic compatibility state requires the inert fixture.");
-            certificateCompatibilityRequired = required; ApplyCurrentPresentation();
+            session.CertificateCompatibilityRequired = required; ApplyCurrentPresentation();
         }
         internal void SetFixtureEnrollmentCode(string code)
         {
@@ -675,14 +650,14 @@ namespace Knot.NativePreview
         internal bool FixtureOnboardingVisible { get { return stateDescription.Visible && stateDescription.Text == PreviewCopy.Onboarding; } }
         internal bool FixtureFileFolderVisible { get { return filesCard.Visible && fileFolderValue.Visible && allowFiles.Checked; } }
         internal string DisplayedFileFolder { get { return fileFolderValue.Text; } }
-        internal bool FixtureFileServiceUnavailable { get { return rawFileStatus.Length != 0 && fileFolderHint.Text == rawFileStatus && !openFileFolder.Enabled; } }
+        internal bool FixtureFileServiceUnavailable { get { return session.RawFileStatus.Length != 0 && fileFolderHint.Text == session.RawFileStatus && !openFileFolder.Enabled; } }
         internal void SetFixtureFileStatus(string value)
         {
             if (!fixtureMode) throw new InvalidOperationException("Synthetic file status is unavailable in the production form.");
-            rawFileStatus = value ?? ""; ApplyCurrentPresentation();
+            session.RawFileStatus = value; ApplyCurrentPresentation();
         }
         internal bool FixtureOnboardingActionFits { get { return (!share.Visible || scroll.ClientRectangle.Contains(BoundsWithin(share, scroll))) && (!shareScope.Visible || scroll.ClientRectangle.Contains(BoundsWithin(shareScope, scroll))); } }
-        internal bool FixtureCertificateConversionVisible { get { return !helpVisible && certificateCompatibilityRequired && share.Visible && share.Enabled &&
+        internal bool FixtureCertificateConversionVisible { get { return !helpVisible && session.CertificateCompatibilityRequired && share.Visible && share.Enabled &&
             share.Text == PreviewCopy.CertificateConversionAction && stateTitle.Text == PreviewCopy.CertificateConversionTitle &&
             stateDescription.Text == PreviewCopy.CertificateConversionDisclosure; } }
         internal string FixtureAppBuildVersion { get { return buildVersion ?? ""; } }
@@ -751,47 +726,34 @@ namespace Knot.NativePreview
         private void BindActions()
         {
             share.Click += delegate { StartShareFromButton(); };
-            copy.Click += delegate
-            {
-                try
-                {
-                    if (server != null && presentation.IsCurrent(server.Identity))
-                    {
-                        SecretClipboard.CopyOwnInvitation(server.GetInvitation());
-                        rawStatus = "연결 코드를 복사했어요. Mac에 붙여 넣어주세요. 코드는 공유 시작 후 2분 동안 한 번만 사용할 수 있어요.";
-                    }
-                }
-                catch (ProtocolException) { invitationAvailable = false; rawStatus = "이 연결 코드는 더 이상 사용할 수 없어요. 공유를 중지하고 새 코드를 만들어주세요."; }
-                catch (System.Runtime.InteropServices.ExternalException) { rawStatus = "클립보드를 사용할 수 없거나 기록 제외를 적용하지 못했어요. 코드 복사를 다시 시도해주세요."; }
-                ApplyCurrentPresentation();
-            };
-            stop.Click += delegate { StopShare(); };
-            approve.Click += delegate { Decide(true); }; decline.Click += delegate { Decide(false); };
+            copy.Click += delegate { session.CopyInvitation(); };
+            stop.Click += delegate { session.StopShare(); };
+            approve.Click += delegate { session.Decide(true); }; decline.Click += delegate { session.Decide(false); };
             chooseFileFolder.Click += delegate
             {
-                if (server != null) return;
+                if (session.HasServer) return;
                 using (FolderBrowserDialog picker = new FolderBrowserDialog())
                 {
                     picker.Description = "이 폴더의 파일·폴더를 Mac과 주고받아요. 공유 중에는 변경할 수 없어요.";
                     if (System.IO.Directory.Exists(fileRootPath)) picker.SelectedPath = fileRootPath;
-                    if (picker.ShowDialog(this) != DialogResult.OK || server != null) return;
+                    if (picker.ShowDialog(this) != DialogResult.OK || session.HasServer) return;
                     try
                     {
                         FileSharingOptions options = new FileSharingOptions(picker.SelectedPath);
                         fileRootPath = options.RootPath; fileRootName = options.RootName; ApplyCurrentPresentation();
                     }
-                    catch (Exception) { rawStatus = "이 폴더를 공유하도록 준비하지 못했어요. 다른 폴더를 선택해주세요."; ApplyCurrentPresentation(); }
+                    catch (Exception) { session.SetStatus("이 폴더를 공유하도록 준비하지 못했어요. 다른 폴더를 선택해주세요."); }
                 }
             };
             openFileFolder.Click += delegate
             {
-                if (server == null || !server.IsActive || !allowFiles.Checked) return;
+                if (!session.IsActive || !allowFiles.Checked) return;
                 try
                 {
                     string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = explorer, Arguments = "\"" + fileRootPath + "\"", UseShellExecute = false });
                 }
-                catch (Exception) { rawStatus = "공유 폴더를 열지 못했어요. 표시한 경로를 탐색기에서 확인해주세요."; ApplyCurrentPresentation(); }
+                catch (Exception) { session.SetStatus("공유 폴더를 열지 못했어요. 표시한 경로를 탐색기에서 확인해주세요."); }
             };
         }
         private void OnUi(Action action)
@@ -799,20 +761,12 @@ namespace Knot.NativePreview
             if (closing || IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke(new MethodInvoker(delegate { if (!closing && !IsDisposed) action(); })); } catch (InvalidOperationException) { }
         }
-        // The direct primary button is the only migration authorization path.
-        // Resume/retry call StartShare directly and can never rotate identity.
         private void StartShareFromButton()
         {
-            if (closing || server != null) return;
-            string guidance;
-            if (!ShareLifecycle.PrepareCertificateBeforeShare(
-                ref certificateRenewalRequired, ref certificateCompatibilityRequired, legacyMode.Checked,
-                RunCertificate.RenewExpiredPersistent, RunCertificate.ConvertPersistentForCompatibility, out guidance))
-            {
-                FailShareStart(guidance);
-                return;
-            }
-            StartShare(true);
+            session.StartShareFromButton(addresses.SelectedItem as AdapterChoice, legacyMode.Checked, SelectedQuality,
+                advertisedName, allowFiles.Checked, fileRootPath, PrepareAudioForStart, RefreshSelectedAdapter,
+                delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; },
+                delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; });
         }
         private bool PrepareAudioForStart(bool ownerInitiated)
         {
@@ -832,120 +786,12 @@ namespace Knot.NativePreview
             addresses.SelectedIndex = idx;
             return true;
         }
-        private void ResumeRegisteredHost(int attempt)
-        {
-            ShareResumeOutcome outcome = ShareLifecycle.TryResume(shareRequested, closing, true, null,
-                RefreshSelectedAdapter, delegate { StartShare(false); return server != null; });
-            ShareLifecycle.ScheduleTransientRetry(outcome, attempt, delegate {
-                OnUi(delegate { if (!closing && shareRequested && server == null) ResumeRegisteredHost(attempt + 1); });
-            });
-        }
         private void StartShare(bool ownerInitiated = false)
         {
-            AdapterChoice selected = addresses.SelectedItem as AdapterChoice;
-            if (server != null || selected == null) return;
-            bool audioAllowed = PrepareAudioForStart(ownerInitiated);
-            shareRequested = true;
-            try
-            {
-                HostServer run = new HostServer(selected.Address, 48631, new WindowsMediaFactory(SelectedQuality), new WindowsInputSink(), false, null,
-                    !legacyMode.Checked, System.Diagnostics.Stopwatch.GetTimestamp, advertisedName,
-                    files: allowFiles.Checked ? new FileSharingOptions(fileRootPath) : null,
-                    allowAudio: audioAllowed);
-                server = run; rawFileStatus = ""; presentation.Bind(run.Identity); phase = HostViewPhase.Invitation; invitationAvailable = true;
-                run.AudioStatusChanged = delegate(string message)
-                {
-                    OnUi(delegate
-                    {
-                        if (server != run || !presentation.IsCurrent(run.Identity)) return;
-                        rawStatus = message; ApplyCurrentPresentation();
-                    });
-                };
-                run.FileStatusChanged = delegate(string text)
-                {
-                    OnUi(delegate
-                    {
-                        if (server != run || !presentation.IsCurrent(run.Identity)) return;
-                        // Only the authored file-service notice is displayed here;
-                        // media state/status remains owned by the media callbacks.
-                        rawFileStatus = "파일 공유 폴더를 준비하지 못했어요. 화면 연결은 계속 사용할 수 있어요.";
-                        ApplyCurrentPresentation();
-                    });
-                };
-                run.StatusChanged = delegate(string text)
-                {
-                    OnUi(delegate
-                    {
-                        if (server != run || !presentation.IsCurrent(run.Identity)) return;
-                        rawStatus = text;
-                        if (run.IsActive) phase = HostViewPhase.Sharing;
-                        else if (run.WaitingForRegisteredDevice) phase = HostViewPhase.RegisteredWaiting;
-                        else if (run.EnrollmentReady && (phase == HostViewPhase.Invitation || phase == HostViewPhase.RegisteredWaiting)) phase = HostViewPhase.Preparing;
-                        ApplyCurrentPresentation();
-                    });
-                };
-                run.ApprovalRequested = delegate(ApprovalMetadata metadata)
-                {
-                    OnUi(delegate
-                    {
-                        if (server != run || !presentation.PublishApproval(run.Identity, metadata)) return;
-                        invitationAvailable = false; phase = HostViewPhase.Request; ShowHelp(false); ApplyCurrentPresentation();
-                    });
-                };
-                run.ClaimAccepted = delegate(ApprovalMetadata metadata)
-                {
-                    if (!run.UsesEnrollment) return;
-                    OnUi(delegate
-                    {
-                        if (server != run || !presentation.PublishApproval(run.Identity, metadata)) return;
-                        invitationAvailable = false; phase = HostViewPhase.Preparing; ShowHelp(false); ApplyCurrentPresentation();
-                    });
-                };
-                run.Finished = delegate
-                {
-                    OnUi(delegate
-                    {
-                        if (server != run) return;
-                        presentation.Clear(run.Identity); run.Dispose(); server = null; lifecycleTimer.Stop();
-                        phase = HostViewPhase.Stopped; invitationAvailable = false;
-                        ApplyCurrentPresentation();
-                        if (run.MayResumeRegisteredConnection) ResumeRegisteredHost(0);
-                    });
-                };
-                rawStatus = run.UsesEnrollment ? EnrollmentGuidance.Ready : "Mac에서 연결 코드를 입력한 뒤, 이 PC에서 요청을 허용해주세요.";
-                ShowHelp(false); ApplyCurrentPresentation(); lifecycleTimer.Start(); run.Start();
-            }
-            catch (Exception error)
-            {
-                bool renewal, compat;
-                string guidance = ShareLifecycle.StartFailureGuidance(error, out renewal, out compat);
-                if (renewal) certificateRenewalRequired = true;
-                if (compat) certificateCompatibilityRequired = true;
-                FailShareStart(guidance);
-            }
-        }
-        private void FailShareStart(string guidance)
-        {
-            if (server != null) { presentation.Clear(server.Identity); server.Dispose(); server = null; }
-            lifecycleTimer.Stop(); phase = HostViewPhase.Failed; invitationAvailable = false;
-            rawStatus = guidance;
-            ApplyCurrentPresentation();
-        }
-        private void Decide(bool allowed)
-        {
-            if (server == null || server.UsesEnrollment || !presentation.IsCurrent(server.Identity) || phase != HostViewPhase.Request) return;
-            phase = allowed ? HostViewPhase.Preparing : HostViewPhase.Stopping;
-            server.RespondToApproval(allowed);
-            rawStatus = allowed ? "연결을 허용했어요. Windows 화면과 인코더를 준비하고 있어요." : "연결 요청을 거절했어요. 이번 연결 권한을 종료하고 있어요.";
-            ApplyCurrentPresentation();
-        }
-        private void StopShare()
-        {
-            shareRequested = false;
-            if (server != null) { presentation.Clear(server.Identity); server.Stop(); phase = HostViewPhase.Stopping; }
-            invitationAvailable = false;
-            rawStatus = "화면 공유를 중지했어요. 이번 연결의 입력 해제를 요청했어요.";
-            ApplyCurrentPresentation();
+            session.StartShare(addresses.SelectedItem as AdapterChoice, legacyMode.Checked, SelectedQuality,
+                advertisedName, allowFiles.Checked, fileRootPath, ownerInitiated, PrepareAudioForStart, RefreshSelectedAdapter,
+                delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; },
+                delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; });
         }
         private void UpdateUpdaterPresentation()
         {
@@ -958,38 +804,15 @@ namespace Knot.NativePreview
         {
             if (updates == null) return;
             await updates.InstallAsync(delegate {
-                NativePreferences.ClearUpdateResume();
-                AdapterChoice selected = addresses.SelectedItem as AdapterChoice;
-                if (NativePreferences.ShouldRequestUpdateResume(shareRequested, server != null,
-                    server != null && server.IsRegisteredSession, server != null && server.HasRegisteredDevices, selected != null))
-                    NativePreferences.RequestUpdateResume(allowFiles.Checked, fileRootPath, selected.Address.ToString());
-                StopShare();
+                session.PrepareUpdateExit(addresses.SelectedItem as AdapterChoice, allowFiles.Checked, fileRootPath);
                 Close();
             });
         }
         private void ManageRegisteredDevices()
         {
             if (fixtureMode) return;
-            try {
-                var devices = NativeTrustedDevices.List();
-                if (devices.Count == 0) { MessageBox.Show(this, "등록한 Mac이 없어요. Mac에서 ‘내 PC로 등록’을 선택하고 번호로 연결하세요.", "내 기기"); return; }
-                using (Form dialog = new Form { Text = "등록한 Mac", Width = P(460), Height = P(330), StartPosition = FormStartPosition.CenterParent }) {
-                    ListBox list = new ListBox { Dock = DockStyle.Fill }; List<string> ids = new List<string>();
-                    foreach (var item in devices) { ids.Add(item.Key); list.Items.Add(item.Value); }
-                    Button remove = new Button { Text = "선택한 Mac 등록 해제", Dock = DockStyle.Bottom, Height = P(40) };
-                    remove.Click += delegate {
-                        int selected = list.SelectedIndex; if (selected < 0) return;
-                        // Owner intent revokes current capabilities even if the
-                        // persistent deletion fails. Keep the row on failure.
-                        bool hadRun = server != null;
-                        shareRequested = false;
-                        try { if (hadRun) StopShare(); NativeTrustedDevices.Revoke(ids[selected]); ids.RemoveAt(selected); list.Items.RemoveAt(selected); }
-                        catch { MessageBox.Show(dialog, hadRun ? "공유를 중지했지만 등록 기기를 변경하지 못했어요. 저장소 접근을 확인하고 다시 시도해주세요." :
-                            "등록 기기를 변경하지 못했어요. 저장소 접근을 확인하고 다시 시도해주세요.", "내 기기"); }
-                    };
-                    dialog.Controls.Add(list); dialog.Controls.Add(remove); dialog.ShowDialog(this);
-                }
-            } catch { MessageBox.Show(this, "등록 기기를 읽거나 변경하지 못했어요.", "내 기기"); }
+            RegisteredDevicesDialog.Show(this, P(460), P(330), P(40),
+                delegate { return session.HasServer; }, delegate { session.StopShare(); }, delegate { session.ShareRequested = false; });
         }
     }
 }

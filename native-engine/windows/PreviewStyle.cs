@@ -257,4 +257,44 @@ namespace Knot.NativePreview
             finally { graphics.Restore(saved); }
         }
     }
+
+    internal static class RegisteredDevicesDialog
+    {
+        internal static void Show(IWin32Window owner, int width, int height, int buttonHeight, Func<bool> hasActiveRun, Action stopShare, Action clearShareRequested)
+        {
+            try
+            {
+                System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>> devices = NativeTrustedDevices.List();
+                if (devices.Count == 0)
+                {
+                    MessageBox.Show(owner, "등록한 Mac이 없어요. Mac에서 ‘내 PC로 등록’을 선택하고 번호로 연결하세요.", "내 기기");
+                    return;
+                }
+                using (Form dialog = new Form { Text = "등록한 Mac", Width = width, Height = height, StartPosition = FormStartPosition.CenterParent })
+                {
+                    ListBox list = new ListBox { Dock = DockStyle.Fill };
+                    System.Collections.Generic.List<string> ids = new System.Collections.Generic.List<string>();
+                    foreach (System.Collections.Generic.KeyValuePair<string, string> item in devices) { ids.Add(item.Key); list.Items.Add(item.Value); }
+                    Button remove = new Button { Text = "선택한 Mac 등록 해제", Dock = DockStyle.Bottom, Height = buttonHeight };
+                    remove.Click += delegate
+                    {
+                        int selected = list.SelectedIndex; if (selected < 0) return;
+                        // Owner intent revokes current capabilities even if the
+                        // persistent deletion fails. Keep the row on failure.
+                        bool hadRun = hasActiveRun();
+                        clearShareRequested();
+                        try { if (hadRun) stopShare(); NativeTrustedDevices.Revoke(ids[selected]); ids.RemoveAt(selected); list.Items.RemoveAt(selected); }
+                        catch
+                        {
+                            MessageBox.Show(dialog, hadRun
+                                ? "공유를 중지했지만 등록 기기를 변경하지 못했어요. 저장소 접근을 확인하고 다시 시도해주세요."
+                                : "등록 기기를 변경하지 못했어요. 저장소 접근을 확인하고 다시 시도해주세요.", "내 기기");
+                        }
+                    };
+                    dialog.Controls.Add(list); dialog.Controls.Add(remove); dialog.ShowDialog(owner);
+                }
+            }
+            catch { MessageBox.Show(owner, "등록 기기를 읽거나 변경하지 못했어요.", "내 기기"); }
+        }
+    }
 }
