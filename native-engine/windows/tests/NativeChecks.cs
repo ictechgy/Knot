@@ -54,7 +54,7 @@ namespace Knot.NativePreview
                 stage = "explicit-clipboard"; ClipboardChecks();
                 stage = "native-updates"; UpdateChecks();
                 stage = "native-update-resume-scope"; NativePreferencesChecks();
-                stage = "host-policy"; HostPolicyChecks();
+                stage = "host-policy"; HostPolicyChecks(); stage = "share-lifecycle"; ShareLifecycleChecks();
                 stage = "host-construction-rollback"; HostRollbackChecks();
                 stage = "unicode-ownership"; UnicodeOwnershipChecks();
                 stage = "fresh-certificate"; FreshCertificateChecks();

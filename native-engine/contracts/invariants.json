@@ -325,11 +325,12 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
-          "pattern": "let\\s+silence\\s*:\\s*Duration\\s*=.*:\\s*\\.seconds\\(([0-9_]+)\\)"
+          "file": "native-engine/macos/Sources/KnotNativePreview/SessionDeadlines.swift",
+          "pattern": "static\\s+let\\s+normalSilenceSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/SessionDeadlinesTests.swift",
         "native-engine/macos/Tests/KnotNativeCoreTests/SystemSleepReconnectTests.swift",
         "native-engine/macos/Tests/KnotNativeCoreTests/SessionVideoControlTests.swift"
       ]
@@ -341,11 +342,12 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/SessionModel.swift",
-          "pattern": "now\\s*-\\s*pendingBegan\\s*>=\\s*\\.seconds\\(([0-9_]+)\\)"
+          "file": "native-engine/macos/Sources/KnotNativePreview/SessionDeadlines.swift",
+          "pattern": "static\\s+let\\s+videoControlTimeoutSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/SessionDeadlinesTests.swift",
         "native-engine/macos/Tests/KnotNativeCoreTests/SessionVideoControlTests.swift"
       ]
     }

@@ -117,17 +117,11 @@ namespace Knot.NativePreview
                             bool allowAudio = false, IAudioCaptureFactory audioFactory = null, bool syntheticRegisteredDevices = false,
                             INativeTrustedDeviceStore syntheticTrustedDevices = null, IClipboardText syntheticClipboard = null, Func<bool> syntheticPausedDesktopAllowed = null)
         {
-            if (!NativeProtocol.IsPrivate(address) && !(syntheticLoopback && IPAddress.IsLoopback(address))) throw new ArgumentException("Choose a private IPv4 or Tailscale address.");
-            if (port < 0 || port > 65535 || port == 0 && !syntheticLoopback) throw new ArgumentException("Invalid listener port.");
-            if (syntheticAfterEnrollment != null && (!syntheticLoopback || !enrollmentMode))
-                throw new ArgumentException("Construction fault injection requires an owned synthetic enrollment fixture.");
-            if (syntheticRegisteredDevices && (!syntheticLoopback || !enrollmentMode))
-                throw new ArgumentException("Synthetic registered state requires an owned synthetic enrollment fixture.");
-            if ((syntheticTrustedDevices != null && (!syntheticLoopback || !enrollmentMode || !IPAddress.IsLoopback(address))) ||
-                (syntheticClipboard != null && (!syntheticLoopback || !IPAddress.IsLoopback(address))))
-                throw new ArgumentException("Synthetic child adapters require owned loopback fixtures.");
-            if (syntheticPausedDesktopAllowed != null && (!syntheticLoopback || !IPAddress.IsLoopback(address)))
-                throw new ArgumentException("Synthetic desktop policy requires an owned loopback fixture.");
+            HostGuidance.ValidateConstructorOptions(
+                address, port, syntheticLoopback, enrollmentMode,
+                syntheticAfterEnrollment != null, syntheticRegisteredDevices,
+                syntheticTrustedDevices != null, syntheticClipboard != null,
+                syntheticPausedDesktopAllowed != null);
             pausedDesktopAllowed = syntheticLoopback ? (syntheticPausedDesktopAllowed ?? new Func<bool>(delegate { return true; })) : new Func<bool>(WindowsPausedDesktopPolicy.Allowed);
             trustedDevices = syntheticLoopback ? syntheticTrustedDevices : NativeTrustedDevices.Production;
             this.syntheticClipboard = syntheticClipboard;
@@ -700,7 +694,7 @@ namespace Knot.NativePreview
                 // authenticate a fresh trusted-device challenge and pinned TLS.
                 resume = mayResumeRegisteredConnection = registeredSession || registrationUsed || registeredAvailable;
             }
-            Notify(guidance ?? (resume ? "Connection ended. Waiting to reconnect a registered device." : "Connection ended. Create a new invitation."));
+            Notify(guidance ?? HostGuidance.TransportEnded(resume));
         }
         private string[] CaptureExplorerDrag(string nonce)
         {
@@ -729,24 +723,7 @@ namespace Knot.NativePreview
             try { if (stream != null && stream.IsAuthenticated && !Stopping) NativeProtocol.Write(stream, 127, NativeProtocol.Error(code)); }
             catch { }
         }
-        internal static string Guidance(string code)
-        {
-            switch (code)
-            {
-                case "expired": return "Invitation expired. Click Share for a fresh invitation.";
-                case "auth": return "Invitation authentication failed. Click Share for a fresh invitation.";
-                case "trusted-storage": return "Registered device storage could not be verified. Sharing stopped; check Windows account and storage access before sharing again.";
-                case "declined": return "Host declined the viewer request. Click Share for a fresh invitation.";
-                case "encoder": return "Hardware H.264 encoding is unavailable or failed. Check the graphics driver and encoder availability; then create a fresh invitation.";
-                case "display": return "Display unsupported. Use a logged-in, unlocked primary SDR display without rotation or HDR.";
-                case "device": return "The graphics device was lost or could not be initialized. Check the display and graphics driver; then create a fresh invitation.";
-                case "capture": return "Desktop capture could not continue. Check that the primary desktop is available; then create a fresh invitation.";
-                case "input-rate": return "Input rate exceeded the bounded allowance (500 envelopes/second average, burst 1000). Sharing stopped; create a fresh invitation.";
-                case "input": return "Remote input could not be applied safely. Sharing stopped; create a fresh invitation.";
-                case "timeout": return "Session timed out. Click Share for a fresh invitation.";
-                default: return "Session stopped. Click Share for a fresh invitation.";
-            }
-        }
+        internal static string Guidance(string code) { return HostGuidance.For(code); }
         internal void Stop()
         {
             InputSession ownedInput;

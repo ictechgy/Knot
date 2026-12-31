@@ -12,6 +12,7 @@ on:
     paths:
       - 'native-engine/**'
       - 'scripts/build_native_engine.py'
+      - 'scripts/native_build/**'
       - 'scripts/native_updates.py'
       - 'scripts/tests/test_native_updates.py'
       - 'packaging/updates/native-publisher.json'

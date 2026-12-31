@@ -540,28 +540,13 @@ final class SessionModel: ObservableObject {
         recordRecovery(.wakeScheduled)
     }
     private func connectionFailed(_ error: any Error) {
-        switch error as? NativeFailure {
-        case .transport:
-            transportFailed()
-        case .certificatePinMismatch:
-            diagnostics.record(.certificatePin)
-            selectedTrustedDevice = nil
-            fail(NativeCopy.certificatePinMismatchGuidance)
-        case .certificatePolicy:
-            diagnostics.record(.certificatePolicy)
-            fail(NativeCopy.certificatePolicyGuidance)
-        case .trust:
-            diagnostics.record(.trust)
-            fail(selectedTrustedDevice == nil ? "Invitation was rejected or expired. Create a new invitation." :
-                "등록된 PC의 연결 권한을 확인하지 못했어요. 기존 등록을 확인하고 필요하면 이 Mac의 등록을 해제한 뒤 새 번호로 직접 등록하세요.")
-        case .decoder:
-            diagnostics.record(.decoder)
-            fail("The native decoder stopped. Create a new invitation to reconnect.")
-        default:
-            diagnostics.record(.protocolFailure)
-            fail(selectedTrustedDevice == nil ? "Connection ended or validation failed. Ask the host for a new invitation." :
-                "등록된 PC의 화면 연결 정보를 처리하지 못했어요. 두 기기의 앱 버전과 Windows 공유 상태를 확인하고 ‘내 PC’에서 다시 연결하세요.")
+        guard let outcome = NativeSessionDeadlinePolicy.connectionFailureOutcome(
+            for: error, hasSelectedTrustedDevice: selectedTrustedDevice != nil) else {
+            transportFailed(); return
         }
+        diagnostics.record(outcome.issue)
+        if outcome.clearSelectedDevice { selectedTrustedDevice = nil }
+        fail(outcome.message)
     }
     func review(_ secret: String) {
         guard !active, !isSystemSleeping else { return }
@@ -659,7 +644,10 @@ final class SessionModel: ObservableObject {
                 let packets = NativePacketReader(channel: transport, videoControlVersion: 1)
                 self.packetReader = packets
                 while !Task.isCancelled, self.identity == id {
-                    let budget: Duration = self.phase == .approval ? .seconds(65) : self.videoControl?.pending != nil ? .seconds(30) : .seconds(10)
+                    let budget = NativeSessionDeadlinePolicy.silenceBudget(
+                        phaseIsApproval: self.phase == .approval,
+                        videoControlPending: self.videoControl?.pending != nil
+                    )
                     let incoming = try await packets.next(timeout: budget)
                     guard self.identity == id, !Task.isCancelled else { return }
                     self.lastIncoming = .now
@@ -838,34 +826,23 @@ final class SessionModel: ObservableObject {
     /// indefinitely extend approval or the first decoded-image deadline.
     func checkDeadlines(now: ContinuousClock.Instant) -> Bool {
         guard active else { return false }
-        // Startup caps are terminal media/approval policy, independently of
-        // transport silence. Keep the result independent of which timer wins.
-        guard phase != .approval || now - connectedAt < .seconds(125) else {
-            diagnostics.record(.approvalDeadline)
-            fail("The peer or host approval timed out. Create a new invitation."); return false
-        }
-        guard phase != .decoding || now - readyAt < .seconds(15) else {
-            diagnostics.record(.firstImageDeadline)
-            fail("The first decoded image did not arrive. Create a new invitation."); return false
-        }
-        if let pendingBegan = videoControl?.pendingBegan, now - pendingBegan >= .seconds(30) {
-            diagnostics.record(.protocolFailure)
-            fail("화면 변경 응답이 30초 안에 도착하지 않았어요. 새 연결로 다시 시도하세요."); return false
-        }
-        if let resetBegan = videoControl?.resetBegan, now - resetBegan >= .seconds(15) {
-            diagnostics.record(.firstImageDeadline)
-            fail("변경된 화면의 첫 이미지가 15초 안에 도착하지 않았어요. 새 연결로 다시 시도하세요."); return false
+        let input = NativeSessionDeadlineInput(
+            phaseIsApproval: phase == .approval, phaseIsDecoding: phase == .decoding,
+            connectedAt: connectedAt, readyAt: readyAt, lastIncoming: lastIncoming,
+            videoControlPending: videoControl?.pending != nil,
+            videoControlPendingBegan: videoControl?.pendingBegan,
+            videoControlResetBegan: videoControl?.resetBegan, now: now
+        )
+        let verdict = NativeSessionDeadlinePolicy.evaluate(input)
+        if let terminal = NativeSessionDeadlinePolicy.terminalFailure(for: verdict) {
+            diagnostics.record(terminal.issue); fail(terminal.message); return false
         }
         videoControl?.tick()
         if phase == .streaming, let control = videoControl, !control.isApplying, !control.isPaused,
            videoIdle.shouldPause(minutes: idleVideoMinutes, backgroundOnly: idleVideoBackgroundOnly, now: now) {
             control.pause(manual: false)
         }
-        let silence: Duration = phase == .approval ? .seconds(65) : videoControl?.pending != nil ? .seconds(30) : .seconds(10)
-        guard now - lastIncoming < silence else {
-            transportFailed(reason: .silenceDeadline)
-            return false
-        }
+        if verdict == .silenceTimeout { transportFailed(reason: .silenceDeadline); return false }
         return true
     }
     @discardableResult func sendControl(_ packet: Packet) -> Bool {
