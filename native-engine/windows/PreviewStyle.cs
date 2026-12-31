@@ -237,35 +237,50 @@ namespace Knot.NativePreview
             {
                 graphics.PageUnit = GraphicsUnit.Pixel;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                // Concept B Device Canvas: Windows PC <-> Knot cord <-> Mac silhouette inside design frame.
+                // Centered Windows monitor in Calm Studio Teal (preserves MonitorGeometry pane & DPI-identity contract),
+                // flanked by Concept B Knot cord + MacBook node when wide canvas room is available.
                 float u = geometry.Unit;
-                float stroke = Math.Max(0.9f, 1.8f * u);
-                float midY = geometry.Screen.Top + geometry.Screen.Height * 0.5f;
-                RectangleF pc = new RectangleF(geometry.Screen.Left + 4 * u, geometry.Screen.Top + 10 * u, 40 * u, 28 * u);
-                RectangleF mac = new RectangleF(geometry.Screen.Right - 44 * u, geometry.Screen.Top + 12 * u, 40 * u, 24 * u);
-                using (GraphicsPath pcPath = PreviewStyle.Rounded(Rectangle.Round(pc), Math.Max(1, (int)Math.Round(5 * u))))
-                using (GraphicsPath macPath = PreviewStyle.Rounded(Rectangle.Round(mac), Math.Max(1, (int)Math.Round(5 * u))))
-                using (Brush wash = new SolidBrush(PreviewStyle.AccentWash))
-                using (Brush surf = new SolidBrush(PreviewStyle.Surface))
-                using (Pen accentPen = new Pen(PreviewStyle.Accent, stroke))
-                using (Pen inkPen = new Pen(PreviewStyle.Ink, stroke))
+                float stroke = Math.Max(0.75f, 2f * u);
+                using (GraphicsPath path = PreviewStyle.Rounded(Rectangle.Round(geometry.Screen), Math.Max(1, (int)Math.Round(7 * u))))
+                using (Brush fill = new SolidBrush(PreviewStyle.AccentWash))
+                using (Pen border = new Pen(PreviewStyle.Accent, stroke))
+                { graphics.FillPath(fill, path); graphics.DrawPath(border, path); }
+                using (Pen pen = new Pen(PreviewStyle.Accent, stroke))
                 {
-                    graphics.FillPath(wash, pcPath); graphics.DrawPath(accentPen, pcPath);
-                    graphics.DrawLine(accentPen, pc.Left + pc.Width * 0.5f, pc.Bottom, pc.Left + pc.Width * 0.5f, pc.Bottom + 6 * u);
-                    graphics.DrawLine(accentPen, pc.Left + pc.Width * 0.3f, pc.Bottom + 6 * u, pc.Left + pc.Width * 0.7f, pc.Bottom + 6 * u);
-                    graphics.FillPath(surf, macPath); graphics.DrawPath(inkPen, macPath);
-                    graphics.DrawLine(inkPen, mac.Left - 3 * u, mac.Bottom + 3 * u, mac.Right + 3 * u, mac.Bottom + 3 * u);
-                    graphics.DrawBezier(accentPen,
-                        new PointF(pc.Right + 3 * u, midY - 6 * u),
-                        new PointF(pc.Right + 14 * u, midY - 14 * u),
-                        new PointF(mac.Left - 14 * u, midY + 2 * u),
-                        new PointF(mac.Left - 3 * u, midY - 6 * u));
-                    float knotR = 4.5f * u;
-                    float kx = (pc.Right + mac.Left) * 0.5f;
-                    float ky = midY - 6 * u;
-                    graphics.FillEllipse(surf, kx - knotR, ky - knotR, knotR * 2, knotR * 2);
-                    graphics.DrawEllipse(accentPen, kx - knotR, ky - knotR, knotR * 2, knotR * 2);
+                    graphics.DrawLine(pen, geometry.StemTop, geometry.StemBottom);
+                    graphics.DrawLine(pen, geometry.BaseLeft, geometry.BaseRight);
                 }
+                if (ClientSize.Width >= geometry.Screen.Width + 140f * u)
+                {
+                    float midY = geometry.Screen.Top + geometry.Screen.Height * 0.5f;
+                    float cordStart = geometry.Screen.Right + 10f * u;
+                    float cordEnd = cordStart + 46f * u;
+                    RectangleF mac = new RectangleF(cordEnd + 8f * u, geometry.Screen.Top + 12f * u, 56f * u, 40f * u);
+                    using (GraphicsPath macPath = PreviewStyle.Rounded(Rectangle.Round(mac), Math.Max(1, (int)Math.Round(6 * u))))
+                    using (Brush surf = new SolidBrush(PreviewStyle.Surface))
+                    using (Pen accentPen = new Pen(PreviewStyle.Accent, Math.Max(0.75f, 1.8f * u)))
+                    using (Pen inkPen = new Pen(PreviewStyle.Ink, Math.Max(0.75f, 1.8f * u)))
+                    {
+                        graphics.DrawBezier(accentPen,
+                            new PointF(cordStart, midY),
+                            new PointF(cordStart + 15f * u, midY - 12f * u),
+                            new PointF(cordEnd - 15f * u, midY + 12f * u),
+                            new PointF(cordEnd, midY));
+                        float knotR = 5.5f * u;
+                        float kx = (cordStart + cordEnd) * 0.5f;
+                        graphics.FillEllipse(surf, kx - knotR, midY - knotR, knotR * 2f, knotR * 2f);
+                        graphics.DrawEllipse(accentPen, kx - knotR, midY - knotR, knotR * 2f, knotR * 2f);
+                        graphics.FillPath(surf, macPath); graphics.DrawPath(inkPen, macPath);
+                        graphics.DrawLine(inkPen, mac.Left - 5f * u, mac.Bottom + 5f * u, mac.Right + 5f * u, mac.Bottom + 5f * u);
+                    }
+                }
+                RectangleF interior = geometry.Screen;
+                interior.Inflate(-stroke, -stroke);
+                graphics.SetClip(interior, CombineMode.Intersect);
+                using (Brush pane = new SolidBrush(PreviewStyle.Accent))
+                    for (int row = 0; row < 2; ++row)
+                        for (int column = 0; column < 2; ++column)
+                            graphics.FillRectangle(pane, geometry.Pane(column, row));
             }
             finally { graphics.Restore(saved); }
         }
