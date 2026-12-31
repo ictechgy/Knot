@@ -38,28 +38,8 @@ namespace Knot.NativePreview
         private long trustedRefreshAt, trustedRevision;
         private bool trustedRevocationPending, enrollmentUnavailable;
         internal int TrustedPort { get { return trustedServer == null ? 0 : trustedServer.ListeningPort; } }
-        // UI receives one gate-owned state rather than inferring readiness
-        // from the absence of a grant (which is also true after Stop).
-        internal HostEnrollmentState EnrollmentState
-        {
-            get
-            {
-                lock (gate)
-                {
-                    if (!enrollmentMode) return HostEnrollmentState.None;
-                    if (isStopped) return HostEnrollmentState.Stopped;
-                    if (isClaimed || enrollmentInvitation != null) return HostEnrollmentState.Pending;
-                    if (NumberCanProgress) return HostEnrollmentState.Number;
-                    return registeredAvailable ? HostEnrollmentState.RegisteredWaiting : HostEnrollmentState.Stopped;
-                }
-            }
-        }
-        internal bool WaitingForRegisteredDevice { get { return EnrollmentState == HostEnrollmentState.RegisteredWaiting; } }
-        // Called only under the host gate. A fifth in-flight PAKE may finish;
-        // an ended listener, consumed slot or expired number cannot progress.
-        private bool NumberCanProgress
-        { get { return !enrollmentUnavailable && enrollment != null && enrollment.Slot.LifetimeRemainingMilliseconds > 0 &&
-            (enrollment.Slot.Available || enrollment.Slot.Busy); } }
+        private bool IsAllowedPeer(IPAddress peer)
+        { return NativeProtocol.IsPrivate(peer) || syntheticLoopback && IPAddress.IsLoopback(peer); }
         private byte[] registrationHash;
         private long registrationDeadline;
         private bool registrationUsed, registeredSession, registeredAvailable;
@@ -189,142 +169,6 @@ namespace Knot.NativePreview
                 return invitation.Encode(address, Port, Pin);
             }
         }
-        private bool RegisterDevice(IPAddress peer, string token, string id, string name, string key)
-        {
-            byte[] candidate = NativeProtocol.DecodeToken(token), digest;
-            try { using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create()) digest = sha.ComputeHash(candidate); }
-            finally { Array.Clear(candidate, 0, candidate.Length); }
-            lock (gate)
-            {
-                if (isStopped || !active || !enrollmentMode || registrationUsed || registrationHash == null ||
-                    !peer.Equals(claimedPeer) || registrationDeadline == 0 || clock() > registrationDeadline || !NativeProtocol.Equal(digest, registrationHash) || registeredSession) return false;
-                if (trustedDevices == null) return false;
-                trustedDevices.Add(id, name, key); registrationUsed = true; registeredAvailable = true; ++trustedRevision;
-                Array.Clear(registrationHash, 0, registrationHash.Length); registrationHash = null;
-                return true;
-            }
-        }
-        private void RevokeRegisteredDevice(string id)
-        {
-            // Do not keep an expired-number listener alive on a stale cached
-            // record after the authenticated last-device revocation.
-            lock (gate) { trustedRevocationPending = true; ++trustedRevision; }
-            trustedDevices.Revoke(id);
-        }
-        private void FinishRegisteredRevocation()
-        {
-            try
-            {
-                for (int attempt = 0; attempt < 2; ++attempt)
-                {
-                    long revision; lock (gate) revision = trustedRevision;
-                    bool any = trustedDevices.HasDevices;
-                    lock (gate)
-                    {
-                        if (revision != trustedRevision) continue;
-                        registeredAvailable = any; trustedRefreshAt = clock(); ++trustedRevision;
-                        // Last-key removal also retires an outstanding trusted
-                        // grant. A number-derived grant and an already-claimed
-                        // session have separate authority and remain unchanged.
-                        if (!any && !isClaimed && registeredSession && enrollmentInvitation != null)
-                        {
-                            enrollmentInvitation.Revoke(); enrollmentInvitation = null;
-                            registeredSession = false; enrollmentName = null; enrollmentPeer = null;
-                            enrollmentAllowsFiles = false;
-                        }
-                        break;
-                    }
-                }
-            }
-            finally { lock (gate) trustedRevocationPending = false; }
-        }
-        private string IssueTrustedGrant(IPAddress peer, string name)
-        {
-            lock (gate)
-            {
-                if (isStopped || isClaimed || !enrollmentMode || !(NativeProtocol.IsPrivate(peer) || syntheticLoopback && IPAddress.IsLoopback(peer))) throw new ProtocolException("busy");
-                EnrollmentProtocol.ValidName(name);
-                if (enrollmentInvitation != null && !enrollmentInvitation.IsExpired) throw new ProtocolException("busy");
-                if (enrollmentInvitation != null) enrollmentInvitation.Revoke();
-                enrollmentInvitation = new Invitation(clock, 30000); enrollmentName = name; enrollmentPeer = peer;
-                enrollmentAllowsFiles = fileOptions != null; registeredSession = true; invitation.Revoke();
-                return enrollmentInvitation.Encode(address, Port, Pin);
-            }
-        }
-        private EnrollmentGrant IssueEnrollmentGrant(byte[] slot, string name, IPAddress peer)
-        { return IssueEnrollmentGrantWithFiles(slot, name, peer, false); }
-        private EnrollmentGrant IssueEnrollmentGrantWithFiles(byte[] slot, string name, IPAddress peer, bool wantsFiles)
-        {
-            EnrollmentGrant result;
-            lock (gate)
-            {
-                if (!enrollmentMode || isStopped || isClaimed || enrollmentInvitation != null || enrollment == null ||
-                    enrollment.Slot.IsConsumed || !enrollment.Slot.Busy || enrollment.Slot.LifetimeRemainingMilliseconds <= 0 ||
-                    !NativeProtocol.Equal(slot, enrollment.Slot.Id)) throw new ProtocolException("expired");
-                EnrollmentProtocol.ValidName(name);
-                if (!(NativeProtocol.IsPrivate(peer) || syntheticLoopback && IPAddress.IsLoopback(peer))) throw new ProtocolException("auth");
-                // Consume and mint while Stop is excluded by this run's gate.
-                // The caller has already authenticated and validated ClientConfirm.
-                enrollment.Slot.Confirm();
-                Invitation grant = new Invitation(clock, 30000);
-                try
-                {
-                    string encoded = grant.Encode(address, Port, Pin);
-                    byte[] grantId = EnrollmentProtocol.Random(16);
-                    int remaining = grant.RemainingMilliseconds;
-                    if (remaining < 1) throw new ProtocolException("expired");
-                    result = new EnrollmentGrant(slot, grantId, encoded, remaining);
-                    // A new capability, never the fallback T1, owns this one pregrant.
-                    invitation.Revoke(); enrollmentInvitation = grant; enrollmentName = name; enrollmentPeer = peer;
-                    registrationHash = grant.RegistrationHash; registrationUsed = false; registeredSession = false;
-                    enrollmentAllowsFiles = wantsFiles && fileOptions != null;
-                    ++enrollmentGrantsIssued;
-                }
-                catch { grant.Revoke(); throw; }
-            }
-            Notify("연결번호를 확인했어요. Mac의 화면 연결을 준비하고 있어요.");
-            return result;
-        }
-        private Invitation ClaimInvitation
-        { get { lock (gate) return enrollmentMode ? enrollmentInvitation : invitation; } }
-        private void RefreshTrustedAvailability()
-        {
-            long revision;
-            lock (gate)
-            {
-                if (!enrollmentMode || trustedDevices == null || isClaimed || isStopped || trustedRevocationPending ||
-                    clock() - trustedRefreshAt < Stopwatch.Frequency) return;
-                trustedRefreshAt = clock(); revision = trustedRevision;
-            }
-            // DPAPI/store contention must not hold the session's Stop gate.
-            // A failed store read is not a lost media transport. Preserve the
-            // fail-closed policy and prevent automatic replacement of this run.
-            bool any;
-            try { any = trustedDevices.HasDevices; }
-            catch { throw new ProtocolException("auth", "trusted-storage"); }
-            lock (gate) { if (!isClaimed && !isStopped && !trustedRevocationPending && revision == trustedRevision) registeredAvailable = any; }
-        }
-        private bool CredentialsExpired
-        {
-            get
-            {
-                RefreshTrustedAvailability();
-                lock (gate)
-                {
-                    if (!enrollmentMode) return invitation.IsExpired;
-                    // Allow the already-authenticated revocation's bounded ACK
-                    // write to finish before expiry closes its exact socket.
-                    if (!isClaimed && trustedRevocationPending) return false;
-                    if (trustedServer != null && registeredAvailable && !isClaimed)
-                    {
-                        if (enrollmentInvitation != null && enrollmentInvitation.IsExpired)
-                        { enrollmentInvitation.Revoke(); enrollmentInvitation = null; }
-                        return false;
-                    }
-                    return enrollmentInvitation == null ? !NumberCanProgress : enrollmentInvitation.IsExpired;
-                }
-            }
-        }
         internal void RespondToApproval(bool allow)
         {
             lock (gate)
@@ -349,7 +193,7 @@ namespace Knot.NativePreview
                     if (!listener.Pending()) { if (stopped.WaitOne(50)) return; continue; }
                     TcpClient accepted = listener.AcceptTcpClient();
                     IPAddress remote = ((IPEndPoint)accepted.Client.RemoteEndPoint).Address;
-                    if (!NativeProtocol.IsPrivate(remote) && !(syntheticLoopback && IPAddress.IsLoopback(remote))) { accepted.Close(); continue; }
+                    if (!IsAllowedPeer(remote)) { accepted.Close(); continue; }
                     if (!MayAttemptClaim(remote)) { accepted.Close(); continue; }
                     if (!TryClaim(accepted, remote)) continue;
                     SslStream tls = stream;
@@ -512,165 +356,6 @@ namespace Knot.NativePreview
                 }
             }
         }
-        private bool MayAttemptClaim(IPAddress observedRemote)
-        {
-            lock (gate)
-            {
-                // Only the source which authenticated enrollment can use its
-                // short T2 window. Other private peers receive no TLS work.
-                return !isStopped && (!enrollmentMode || enrollmentInvitation != null && observedRemote.Equals(enrollmentPeer));
-            }
-        }
-        private void WaitForApproval(SslStream tls)
-        {
-            long deadline = Stopwatch.GetTimestamp() + 60L * Stopwatch.Frequency;
-            WaitHandle[] handles = new WaitHandle[] { approval, stopped };
-            while (!Stopping)
-            {
-                long remaining = deadline - Stopwatch.GetTimestamp();
-                if (remaining <= 0) throw new ProtocolException("timeout");
-                int milliseconds = (int)Math.Max(1, Math.Min(2000, remaining * 1000.0 / Stopwatch.Frequency));
-                int signaled = WaitHandle.WaitAny(handles, milliseconds);
-                if (signaled == 0) return;
-                if (signaled == 1 || Stopping) throw new ProtocolException("closed");
-                if (Stopwatch.GetTimestamp() >= deadline) throw new ProtocolException("timeout");
-                // The sole writer keeps the authenticated viewer alive throughout the
-                // approval window. Capture and input remain uninitialized.
-                NativeProtocol.Write(tls, 4, new byte[0]);
-            }
-            throw new ProtocolException("closed");
-        }
-        private bool TryClaim(TcpClient accepted, IPAddress observedRemote)
-        {
-            SslStream tls = null;
-            bool claimed = false;
-            try
-            {
-                lock (gate)
-                {
-                    if (isStopped) return false;
-                    client = accepted;
-                }
-                accepted.NoDelay = true;
-                accepted.ReceiveTimeout = 10000; accepted.SendTimeout = 10000;
-                accepted.ReceiveBufferSize = 16384; accepted.SendBufferSize = 262144;
-                tls = new SslStream(accepted.GetStream(), false);
-                lock (gate) { if (isStopped) return false; stream = tls; }
-                // Admission policy: one private-source pre-claim connection, no worker
-                // fan-out, and min(10 seconds, remaining invitation TTL) for all TLS
-                // and hello bytes. Repeated private peers can occupy this bounded
-                // window; this is an availability watch, never an approval/trust bypass.
-                Invitation claimInvitation = ClaimInvitation;
-                if (claimInvitation == null) throw new ProtocolException("auth");
-                int milliseconds = Math.Max(1, Math.Min(10000, claimInvitation.RemainingMilliseconds));
-                using (ConnectionDeadline budget = new ConnectionDeadline(milliseconds, accepted.Close))
-                {
-                    tls.ReadTimeout = 10000; tls.WriteTimeout = 10000;
-                    tls.AuthenticateAsServer(certificate.Certificate, false, SslProtocols.Tls12, false);
-                    Packet hello = NativeProtocol.ReadClient(tls, true);
-                    byte[] candidate;
-                    bool wantsFiles, wantsVideoControl;
-                    string name = NativeProtocol.HelloName(hello.Payload, out candidate, out wantsFiles, out wantsVideoControl);
-                    try
-                    {
-                        lock (gate)
-                        {
-                            if (isStopped || enrollmentMode && (!object.ReferenceEquals(claimInvitation, enrollmentInvitation) ||
-                                name != enrollmentName || !observedRemote.Equals(enrollmentPeer))) throw new ProtocolException("auth");
-                            if (!budget.TryComplete()) throw new ProtocolException("timeout");
-                            claimInvitation.Claim(candidate);
-                            if (audioAllowed) sessionAudioKey = NativeAudioProtocol.DeriveKey(candidate);
-                            // Token consumption and scope publication have one
-                            // winner against last-key revocation on this gate.
-                            isClaimed = true; peerName = name; claimed = true; registrationDeadline = 0;
-                            claimedPeer = observedRemote; claimedVideoControl = wantsVideoControl;
-                            claimedFiles = fileOptions != null && wantsFiles && (!enrollmentMode || enrollmentAllowsFiles);
-                            approvalMetadata = new ApprovalMetadata(Identity, name, observedRemote);
-                            if (enrollmentMode) { approved = true; approval.Set(); }
-                        }
-                    }
-                    finally { Array.Clear(candidate, 0, candidate.Length); }
-                }
-                return true;
-            }
-            catch (ProtocolException error) { SendError(error.Code); }
-            catch (AuthenticationException) { }
-            catch (IOException) { }
-            catch (SocketException) { }
-            catch (ObjectDisposedException) { }
-            finally
-            {
-                if (!claimed)
-                {
-                    try { if (tls != null) tls.Dispose(); } catch { }
-                    try { accepted.Close(); } catch { }
-                    lock (gate)
-                    {
-                        if (client == accepted) client = null;
-                        if (stream == tls) stream = null;
-                    }
-                }
-            }
-            if (CredentialsExpired) throw new ProtocolException("expired");
-            return false;
-        }
-        internal void ApplyClipboardShortcut(byte operation)
-        {
-            bool attempted = false;
-            try
-            {
-                lock (gate)
-                {
-                    if (!active || isStopped || input == null) throw new ProtocolException("closed");
-                    if (videoInputSuspended) return;
-                    attempted = true;
-                    try { input.ClipboardShortcut(operation); }
-                    catch
-                    {
-                        // Publish the failure before releasing the host lock so
-                        // concurrent transport EOF cannot finish a resumable run
-                        // before this clipboard worker reaches Stop.
-                        RecordTerminalFailure("input");
-                        throw;
-                    }
-                }
-            }
-            catch
-            {
-                // The optional clipboard worker may catch content/OS access
-                // failures, but it must never swallow failed input injection or
-                // key release and leave the authoritative input session alive.
-                if (attempted)
-                {
-                    try { if (!Stopping) Notify(Guidance("input")); }
-                    finally { Stop(); }
-                }
-                throw;
-            }
-        }
-        private void ReadInput()
-        {
-            InputRateLimiter rate = new InputRateLimiter();
-            try
-            {
-                while (!Stopping)
-                {
-                    Packet packet = NativeProtocol.ReadClient(stream, false);
-                    long now = inputClock();
-                    if (!rate.TryConsume()) throw new ProtocolException("input", "input-rate");
-                    Interlocked.Exchange(ref lastRead, now);
-                    if (packet.Kind == 0x30) { if (clipboard == null) throw new ProtocolException("protocol"); clipboard.Handle(packet.Payload); }
-                    else if (packet.Kind == 0x35) { if (videoControl == null) throw new ProtocolException("protocol"); videoControl.Submit(VideoControlProtocol.Request(packet.Payload)); }
-                    else if (packet.Kind == 0x32 || packet.Kind == 0x33) { if (quality == null) throw new ProtocolException("protocol"); quality.Handle(packet); }
-                    else { if (packet.Kind == 0x24 && clipboard != null) clipboard.Cancel(); input.Accept(packet); }
-                }
-            }
-            catch (ProtocolException error) { RecordTerminalFailure(error.Code); if (!Stopping) Notify(Guidance(error.GuidanceCategory)); Stop(); }
-            catch (IOException) { NotifyTransportEnded(); Stop(); }
-            catch (SocketException) { NotifyTransportEnded(); Stop(); }
-            catch (ObjectDisposedException) { Stop(); }
-            catch (Exception) { RecordTerminalFailure(); if (!Stopping) Notify("Session stopped. Check the host before reconnecting."); Stop(); }
-        }
         private void RecordTerminalFailure(string code = null)
         {
             lock (gate)
@@ -695,27 +380,6 @@ namespace Knot.NativePreview
                 resume = mayResumeRegisteredConnection = registeredSession || registrationUsed || registeredAvailable;
             }
             Notify(guidance ?? HostGuidance.TransportEnded(resume));
-        }
-        private string[] CaptureExplorerDrag(string nonce)
-        {
-            InputSession owned;
-            lock (gate)
-            {
-                if (!active || isStopped || videoInputSuspended || !claimedFiles || files == null || !(inputSink is WindowsInputSink))
-                    throw new FileTransferException("denied");
-                owned = input;
-            }
-            if (owned == null) throw new FileTransferException("denied");
-            return WindowsDragBridge.Capture(owned.AcquireExplorerDrag(nonce), delegate
-            {
-                lock (gate) return active && !isStopped && !videoInputSuspended && claimedFiles && input == owned;
-            });
-        }
-        private void CancelExplorerDrag(string nonce)
-        {
-            InputSession owned;
-            lock (gate) owned = input;
-            if (owned != null) owned.CancelExplorerDrag(nonce);
         }
         private void SendError(string code)
         {

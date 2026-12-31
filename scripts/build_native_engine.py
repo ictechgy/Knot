@@ -47,7 +47,9 @@ from native_build.check_validators import (
     validate_pairing_crypto_checks,
     validate_pairing_provenance,
 )
+from native_build.pairing_builder import build_pairing_crypto
 from native_build.visual_validators import validate_visual_checks_report
+from native_build.windows_toolchains import run_csharp, run_msvc
 
 
 def remove_output_entry(path):
@@ -141,76 +143,7 @@ class Builder:
         return path
 
     def pairing_crypto(self):
-        source = ROOT / "native-engine/pairing"
-        provenance_path = self.input(source / "PROVENANCE.json")
-        provenance = json.loads(provenance_path.read_text())
-        vendored = validate_pairing_provenance(provenance, self.sources)
-        cmake_name = os.environ.get("KNOT_NATIVE_CMAKE") or shutil.which("cmake")
-        if not cmake_name or not Path(cmake_name).is_file():
-            raise ValueError("CMake3.22+ is required; set KNOT_NATIVE_CMAKE to its trusted executable")
-        cmake = Path(cmake_name).resolve()
-        version = self.run("pairing-cmake-version", [cmake, "--version"]).decode("utf-8-sig")
-        found = re.search(r"cmake version (\d+)\.(\d+)", version)
-        if not found or tuple(map(int, found.groups())) < (3, 22):
-            raise ValueError("Native pairing crypto requires CMake3.22 or newer")
-        build = self.output / "pairing"
-        if build.is_symlink() or build.exists() and not build.is_dir():
-            raise ValueError("Unsupported native pairing build output")
-        if build.exists():
-            shutil.rmtree(build)
-        configure = [cmake, "-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release",
-                     "-DOPENSSL_NO_ASM=ON", "-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTING=OFF"]
-        if self.platform == "macos":
-            configure.extend(["-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=26.0"])
-        else:
-            # Match the installed MSVC instance instead of assuming one VS release
-            # remains present on the runner or a contributor's machine.
-            installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
-            instances = json.loads(self.run("pairing-find-visual-studio", [installer, "-latest", "-products", "*",
-                "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-format", "json"]).decode("utf-8-sig"))
-            capabilities = json.loads(self.run("pairing-cmake-capabilities", [cmake, "-E", "capabilities"]).decode("utf-8-sig"))
-            if not isinstance(instances, list) or len(instances) != 1:
-                raise ValueError("One installed Visual Studio C++ x64 instance is required")
-            instance = instances[0]
-            major = str(instance.get("installationVersion", "")).split(".")[0]
-            generators = [item["name"] for item in capabilities.get("generators", [])
-                          if re.fullmatch(r"Visual Studio " + re.escape(major) + r" [0-9]{4}", item.get("name", ""))]
-            installation = Path(instance.get("installationPath", ""))
-            if not major.isdigit() or len(generators) != 1 or not installation.is_dir():
-                raise ValueError("Installed MSVC release needs a matching supported CMake generator")
-            configure.extend(["-G", generators[0], "-A", "x64", "-DCMAKE_GENERATOR_INSTANCE=" + str(installation)])
-        inputs = [self.input(path) for path in [source / "CMakeLists.txt", source / "knot_pairing.cpp",
-                  source / "include/knot_pairing.h", provenance_path,
-                  source / "tests/crypto_checks.cpp", source / "tests/upstream_main.cpp"]]
-        self.run("configure-native-pairing", configure, timeout=600, command_inputs=inputs)
-        self.run("compile-native-pairing", [cmake, "--build", build, "--config", "Release", "--target",
-                 "KnotNativePairing", "KnotPairingCryptoChecks", "KnotPairingUpstreamSpakeChecks", "--parallel", "4"],
-                 timeout=1200, command_inputs=inputs)
-        extension = ".exe" if self.platform == "windows" else ""
-        checked = json.loads(self.run("native-pairing-crypto-checks",
-                            [build / "bin" / ("KnotPairingCryptoChecks" + extension)], timeout=120).decode("utf-8-sig"))
-        upstream = self.run("native-pairing-upstream-spake-checks",
-                            [build / "bin" / ("KnotPairingUpstreamSpakeChecks" + extension)], timeout=120)
-        validate_pairing_crypto_checks(checked, upstream)
-        if self.platform == "windows":
-            libraries = [self.output / "KnotNativePairing.dll"]
-            shutil.copy2(build / "bin/KnotNativePairing.dll", libraries[0])
-        else:
-            libraries = [self.output / name for name in ["libKnotNativePairing.a", "libcrypto.a"]]
-            for path in libraries:
-                shutil.copy2(build / "lib" / path.name, path)
-        license_path = self.output / "KnotNativePairing-LICENSE.txt"
-        shutil.copy2(self.input(source / "THIRD-PARTY-NOTICES.txt"), license_path)
-        record = self.output / "native-pairing-crypto-checks.json"
-        record.write_text(json.dumps({"schema": 1, "status": "passed", "platform": self.platform,
-            "upstreamCommit": provenance["commit"], "upstreamTree": provenance["tree"],
-            "archiveSHA256": provenance["archive"]["sha256"], "vendorFiles": len(vendored),
-            "provenanceSHA256": digest(provenance_path), "checks": checked,
-            "upstreamTests": 6, "upstreamOutputSHA256": hashlib.sha256(upstream).hexdigest(),
-            "libraries": {path.name: {"sha256": digest(path), "bytes": path.stat().st_size} for path in libraries},
-            "scope": "Actual pinned crypto implementation and fresh synthetic checks; no device capture/input or peer authorization"
-        }, indent=2) + "\n")
-        return [*libraries, record, license_path]
+        return build_pairing_crypto(self, ROOT, digest)
 
     def macos(self):
         package = ROOT / "native-engine/macos"
@@ -316,54 +249,10 @@ class Builder:
         (self.output / "native-audio-conversion-checks.json").write_text(json.dumps(value, indent=2) + "\n")
 
     def msvc(self, label, arguments):
-        installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
-        vs = Path(self.run("find-visual-studio-" + label, [installer, "-latest", "-products", "*", "-requires",
-                        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]).decode("utf-8-sig").strip())
-        if not vs.is_dir():
-            raise ValueError("Visual Studio C++ x64 tools are required")
-        compilers = sorted((vs / "VC/Tools/MSVC").glob("*/bin/Hostx64/x64/cl.exe"))
-        if not compilers:
-            raise ValueError("MSVC cl.exe is unavailable")
-        compiler = compilers[-1]
-        rsp = self.output / (label + ".rsp")
-        rsp.write_text("\n".join(subprocess.list2cmdline([str(a)]) for a in arguments) + "\n", encoding="utf-16")
-        cmd = self.output / (label + ".cmd")
-        # All paths are our immutable checkout or a trusted vswhere result. A
-        # response file keeps compiler inputs out of cmd.exe's command syntax.
-        for p in [vs, compiler, rsp]:
-            if any(c in str(p) for c in '\r\n%!&|<>^"'):
-                raise ValueError("Unsupported shell metacharacter in native tool path")
-        cmd.write_text('@echo off\ncall "' + str(vs / "Common7/Tools/VsDevCmd.bat") +
-                       '" -arch=x64 -host_arch=x64 >nul\nif errorlevel 1 exit /b 1\n"' +
-                       str(compiler) + '" @"' + str(rsp) + '"\nexit /b %errorlevel%\n', encoding="utf-8")
-        recorded_inputs = []
-        for path in [cmd, rsp]:
-            recorded = self.evidence / path.name
-            shutil.copy2(path, recorded)
-            recorded_inputs.append(recorded)
-        self.run(label, [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(cmd)],
-                 cwd=self.output, command_inputs=recorded_inputs)
+        return run_msvc(self, label, arguments)
 
     def csharp(self, label, sources, main, target):
-        refs = Path(os.environ["ProgramFiles(x86)"]) / "Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8"
-        compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-        if not compiler.is_file() or not refs.is_dir():
-            raise ValueError(".NET Framework 4.8 x64 compiler/reference assemblies required")
-        argv = [compiler, "/nologo", "/noconfig", "/nostdlib+", "/langversion:5", "/platform:x64",
-                "/optimize+", "/target:" + target, "/main:" + main, "/out:" + str(self.output / (label + ".exe"))]
-        self.input(ROOT / "scripts/native_updates.py")
-        self.input(ROOT / "packaging/updates/native-publisher.json")
-        update_config = self.output / "native-update-config.txt"
-        write_native_update_resource(update_config)
-        argv.append("/resource:" + str(update_config) + ",KnotNativeUpdateConfig")
-        for name in ["mscorlib", "System", "System.Core", "System.Security", "System.Drawing", "System.Windows.Forms"]:
-            argv.append("/reference:" + str(refs / (name + ".dll")))
-        if target == "winexe":
-            argv.extend(["/win32icon:" + str(self.input(ROOT / "Assets/Brand/AppIcon.ico")),
-                         "/win32manifest:" + str(self.input(ROOT / "native-engine/windows/Native.manifest"))])
-        argv.extend(self.input(p) for p in sources)
-        self.run("compile-" + label, argv, command_inputs=[update_config])
-        return self.output / (label + ".exe")
+        return run_csharp(self, ROOT, label, sources, main, target, write_native_update_resource)
 
     def windows(self):
         media = ROOT / "native-engine/windows/media"
