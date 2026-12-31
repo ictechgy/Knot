@@ -529,7 +529,7 @@ private final class ActivityRecorder: @unchecked Sendable {
     #expect(await waitForTrustedState { attempts.count == 2 })
 }
 
-@Test @MainActor func streamingPersistsAuthenticatedEndpointAddressChange() throws {
+@Test @MainActor func streamingRemembersAuthenticatedEndpointWithoutMutatingSavedStore() throws {
     let original = try inertSavedDevice()
     let token = Invitation.encodeBase64URL(Data(repeating: 0x33, count: 32))
     let json = try JSONSerialization.data(
@@ -538,17 +538,17 @@ private final class ActivityRecorder: @unchecked Sendable {
     )
     let rotatedInvite = try Invitation("knot-native:v1:" + Invitation.encodeBase64URL(json))
     let rotated = try original.atAuthenticatedEndpoint(rotatedInvite)
-    var persisted: [SavedNativeDevice] = []
+    var saveCount = 0
     let model = SessionModel(
         initialSavedDevices: [original],
         initialRegisteredDevice: original,
-        saveSavedDevices: { persisted = $0 }
+        saveSavedDevices: { _ in saveCount += 1 }
     )
     model.authenticatedRecoveryEndpoint = rotated
-    model.persistAuthenticatedEndpointIfChanged()
-    #expect(model.selectedTrustedDevice?.address == "100.64.9.55")
-    #expect(model.savedDevices.first?.address == "100.64.9.55")
-    #expect(persisted.first?.address == "100.64.9.55")
+    model.rememberAuthenticatedEndpointIfChanged()
+    #expect(saveCount == 0)
+    #expect(model.savedDevices == [original])
+    #expect(model.lastAuthenticatedEndpoints[original.id]?.address == "100.64.9.55")
 }
 
 private final class ReconnectErrorChannel: NativeChannel, @unchecked Sendable {

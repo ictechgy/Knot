@@ -66,6 +66,7 @@ final class SessionModel: ObservableObject {
     // Selection is the exact persisted authorization record. A fresh number
     // can authorize another endpoint for this session without editing it.
     var authenticatedRecoveryEndpoint: SavedNativeDevice?
+    var lastAuthenticatedEndpoints: [String: SavedNativeDevice] = [:]
     var savedDeviceLoadUnavailable = false
     var recoveryCredential: NativeRecoveryCredential = .none
     var pendingRegistration: Invitation?
@@ -350,7 +351,7 @@ final class SessionModel: ObservableObject {
                 phase = .streaming
                 if selectedTrustedDevice != nil {
                     reconnectAttempt = 0
-                    persistAuthenticatedEndpointIfChanged()
+                    rememberAuthenticatedEndpointIfChanged()
                 }
             }
             if statusChanged { updateStreamingStatus() }

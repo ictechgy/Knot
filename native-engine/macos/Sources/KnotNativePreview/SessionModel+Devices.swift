@@ -48,6 +48,9 @@ extension SessionModel {
     func refreshSavedDevices(using loader: @escaping @MainActor @Sendable () throws -> [SavedNativeDevice]) {
         do {
             savedDevices = try readDeviceStore(using: loader)
+            lastAuthenticatedEndpoints = lastAuthenticatedEndpoints.filter { id, cached in
+                savedDevices.contains { $0.id == id && $0.hasSameCredential(as: cached) }
+            }
             if registrationNeedsRetry { savedDeviceStorageMessage = NativeSessionStatusFormatter.storageRetryHint }
             // A successful refresh can observe a removal or replacement made
             // by another app instance. Retire the old target immediately so a
@@ -62,40 +65,29 @@ extension SessionModel {
     }
 
     func connectSaved(_ id: String) {
-        if isSystemSleeping {
-            status = "Mac이 잠자기에서 복귀 중이에요. 잠시 후 다시 연결해 주세요."
-            return
-        }
-        if isAuthorizingSavedDeviceStorage {
-            status = "키체인 접근 확인이 끝난 뒤 다시 연결해 주세요."
-            return
-        }
-        guard !active, let device = savedDevices.first(where: { $0.id == id }) else { return }
+        guard !active, !isSystemSleeping, !isAuthorizingSavedDeviceStorage, let device = savedDevices.first(where: { $0.id == id }) else { return }
         clearAutomaticRecovery(); endConnectionActivity(); reconnectAttempt = 0
         guard Invitation.validViewerLabel(viewerLabel) else {
             phase = .failed; status = NativeSessionStatusFormatter.invalidViewerLabel; return
         }
         reconnectMethod = .registered
         registrationNeedsRetry = false; savedDeviceStorageMessage = nil
-        selectedTrustedDevice = device; authenticatedRecoveryEndpoint = nil; recoveryCredential = .saved; pendingRegistration = nil
-        beginTrustedConnection(device)
+        let route = lastAuthenticatedEndpoints[id].flatMap { $0.hasSameCredential(as: device) ? $0 : nil }
+        selectedTrustedDevice = device
+        authenticatedRecoveryEndpoint = route
+        recoveryCredential = route != nil && route?.address != device.address ? .authenticatedEndpoint : .saved
+        pendingRegistration = nil
+        beginTrustedConnection(route ?? device)
     }
 
-    func persistAuthenticatedEndpointIfChanged() {
+    func rememberAuthenticatedEndpointIfChanged() {
         guard let existing = selectedTrustedDevice,
               let updated = authenticatedRecoveryEndpoint,
               updated.hasSameCredential(as: existing),
               updated.address != existing.address else { return }
-        var nextDevices = savedDevices
-        guard let idx = nextDevices.firstIndex(where: { $0.id == existing.id }) else { return }
-        nextDevices[idx] = updated
-        savedDevices = nextDevices
-        selectedTrustedDevice = updated
-        authenticatedRecoveryEndpoint = nil
-        recoveryCredential = .saved
-        if autoReconnect { registeredRecovery = .current(updated) }
-        guard !isAuthorizingSavedDeviceStorage else { return }
-        try? saveSavedDevices(nextDevices)
+        // Keep the persisted Keychain record unchanged; remember the verified
+        // route in memory so manual "My PC -> Connect" reaches the new IP.
+        lastAuthenticatedEndpoints[existing.id] = updated
     }
 
     func prepareForNewTarget() {
@@ -141,7 +133,7 @@ extension SessionModel {
         if wasSelected { disconnect() }
         // The local credential is removed even when the host is offline. The
         // Windows device list offers independent, immediate server revocation.
-        do { try removeSavedDevice(id); savedDevices.removeAll { $0.id == id } }
+        do { try removeSavedDevice(id); savedDevices.removeAll { $0.id == id }; lastAuthenticatedEndpoints.removeValue(forKey: id) }
         catch {
             noteDeviceStorageFailure(error)
             savedDeviceStorageMessage = NativeRecoveryPolicy.storageFailureMessage(error, prefix: "키체인에서 PC 등록을 해제하지 못했어요.")
