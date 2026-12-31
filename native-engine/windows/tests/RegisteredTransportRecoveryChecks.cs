@@ -131,7 +131,9 @@ namespace Knot.NativePreview
                     Check(client.ReadNonHeartbeat().Kind == 2 && media.Entered.WaitOne(3000));
                     media.Continue.Set(); Packet error = client.ReadNonHeartbeat();
                     Check(error.Kind == 127 && StrictJson.String(StrictJson.Parse(error.Payload, "code"), "code") == (status == -3 ? "encoder" : "capture"));
-                    Check(server.WaitStopped(4000) && !server.IsActive && !server.MayResumeRegisteredConnection);
+                    // Display lock / desktop switch (-2) keeps registered-device resume eligible;
+                    // capture (-1), encoder (-3), and device (-4) failures remain terminal.
+                    Check(server.WaitStopped(4000) && !server.IsActive && server.MayResumeRegisteredConnection == (status == -2));
                     Check(media.Closed == 1 && sink.Events.Count == 0 && !server.IsRegisteredSession);
                 }
             }
