@@ -6,9 +6,12 @@ import KnotNativeCore
 
 @Suite struct SessionEnrollmentPolicyTests {
     private static func makeInvitation(host: String = "192.168.1.20", pinHex: String = String(repeating: "a", count: 64)) throws -> Invitation {
-        let token = Data(repeating: 0x22, count: 32).base64EncodedString()
-        let raw = "knot-native-v1\n\(host)\n48631\n\(pinHex)\n\(token)\n"
-        return try Invitation(raw)
+        let token = Invitation.encodeBase64URL(Data(repeating: 0x22, count: 32))
+        let json = try JSONSerialization.data(
+            withJSONObject: ["v": 1, "address": host, "port": 48631, "certificateSHA256": pinHex, "token": token],
+            options: [.sortedKeys]
+        )
+        return try Invitation("knot-native:v1:" + Invitation.encodeBase64URL(json))
     }
 
     @Test func adoptionHandlesStoreUnavailableTemporaryAndExistingEndpoints() throws {
