@@ -185,13 +185,13 @@ namespace Knot.NativePreview
                         break;
                     case 1u:
                         controller.FailShareStart("chaos-fail-" + i);
-                        Check(!controller.BuildSnapshot(true, false).InvitationAvailable);
+                        Check(!controller.BuildSnapshot(true, false).CanCopy);
                         Check(controller.BuildSnapshot(true, false).Phase == HostViewPhase.Failed);
                         break;
                     case 2u:
                         controller.StopShare();
                         Check(!controller.ShareRequested);
-                        Check(!controller.BuildSnapshot(true, false).InvitationAvailable);
+                        Check(!controller.BuildSnapshot(true, false).CanCopy);
                         break;
                     case 3u:
                         controller.Decide((NextChaosUInt32(ref rng) & 1u) != 0u);
