@@ -84,7 +84,7 @@ namespace Knot.NativePreview
             bool rFlag = false, cFlag = true;
             string certMsg;
             Check(!ShareLifecycle.PrepareCertificateBeforeShare(ref rFlag, ref cFlag, false,
-                delegate { }, delegate { throw new CertificateRenewalRequiredException("expired"); }, out certMsg));
+                delegate { }, delegate { throw new CertificateRenewalRequiredException(); }, out certMsg));
             Check(rFlag && !cFlag && certMsg.Contains("만료 인증서 갱신하고 공유"));
             Check(ShareLifecycle.PrepareCertificateBeforeShare(ref rFlag, ref cFlag, false,
                 delegate { }, delegate { }, out certMsg));
