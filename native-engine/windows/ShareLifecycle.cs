@@ -122,5 +122,76 @@ namespace Knot.NativePreview
                 return EnrollmentGuidance.For(EnrollmentFailure.Setup);
             return "화면 공유를 시작하지 못했어요. 선택한 네트워크와 TCP 48631·48632, UDP 48633의 연결 허용 여부를 확인해주세요.";
         }
+
+        internal static bool PrepareCertificateBeforeShare(
+            ref bool renewalRequired,
+            ref bool compatibilityRequired,
+            bool legacyMode,
+            Action renew,
+            Action convert,
+            out string failureGuidance)
+        {
+            failureGuidance = null;
+            if (legacyMode) return true;
+            if (renewalRequired)
+            {
+                try
+                {
+                    renew();
+                    renewalRequired = false;
+                    compatibilityRequired = false;
+                    return true;
+                }
+                catch
+                {
+                    failureGuidance = "만료 인증서 갱신을 완료하지 못해 공유를 시작하지 않았어요. 등록 초기화가 진행됐을 수 있으므로, 갱신 후 Mac에서 이전 PC를 지우고 새 번호로 다시 등록해주세요.";
+                    return false;
+                }
+            }
+            if (compatibilityRequired)
+            {
+                try
+                {
+                    convert();
+                    compatibilityRequired = false;
+                    return true;
+                }
+                catch (CertificateRenewalRequiredException)
+                {
+                    compatibilityRequired = false;
+                    renewalRequired = true;
+                    failureGuidance = "저장된 공유 인증서가 만료됐어요. 갱신 안내를 확인한 뒤 ‘만료 인증서 갱신하고 공유’를 눌러주세요. 아직 인증서와 등록 기기는 변경하지 않았어요.";
+                    return false;
+                }
+                catch
+                {
+                    failureGuidance = "인증서 전환을 완료하지 못해 공유를 시작하지 않았어요. 등록 초기화가 진행됐을 수 있으므로, 전환 후 새 번호로 다시 등록해주세요.";
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        internal static bool TryResolveUpdateResume(
+            NativeUpdateResumeState resume,
+            long utcNowTicks,
+            List<AdapterChoice> availableAdapters,
+            Func<bool> hasRegisteredDevices,
+            out AdapterChoice adapter,
+            out FileSharingOptions scope)
+        {
+            adapter = null;
+            scope = null;
+            if (resume == null || resume.UntilTicks <= utcNowTicks) return false;
+            AdapterChoice restored = NativePreferences.SelectResumeAdapter(resume.Address, availableAdapters);
+            if (restored == null) return false;
+            bool hasDevices = hasRegisteredDevices == null
+                ? NativeTrustedDevices.List().Count != 0
+                : hasRegisteredDevices();
+            if (!hasDevices) return false;
+            scope = new FileSharingOptions(resume.FileRootPath);
+            adapter = restored;
+            return true;
+        }
     }
 }

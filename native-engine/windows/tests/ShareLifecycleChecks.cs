@@ -59,6 +59,50 @@ namespace Knot.NativePreview
             Check(HostGuidance.For("trusted-storage") == HostServer.Guidance("trusted-storage"));
             Check(HostGuidance.TransportEnded(true).Contains("Waiting to reconnect"));
             Check(HostGuidance.TransportEnded(false).Contains("new invitation"));
+
+            HostViewSnapshot enrollInvite = new HostViewSnapshot(
+                HostViewPhase.Invitation, true, true, "pin", "", "", "status", true, true);
+            HostPresentationCopy inviteCopy = HostPresentationCopy.Build(
+                enrollInvite, "12345678", true, true, false, false, "Knot Files", @"C:\Shared", "");
+            Check(inviteCopy.NumberReady && inviteCopy.FormattedEnrollmentCode == "1234 5678");
+            Check(inviteCopy.EnrollmentAccessibleName == "연결번호 1 2 3 4 5 6 7 8");
+            Check(inviteCopy.Privacy.Contains("Windows 재생 소리"));
+            Check(inviteCopy.ShareScopeText.Contains("Knot Files") && inviteCopy.ShareScopeText.Contains("마이크 제외"));
+            HostViewSnapshot waiting = new HostViewSnapshot(
+                HostViewPhase.RegisteredWaiting, true, true, "", "", "", "waiting", false, true);
+            HostPresentationCopy waitingCopy = HostPresentationCopy.Build(
+                waiting, "", false, false, false, false, "Knot Files", @"C:\Shared", "err");
+            Check(!waitingCopy.NumberReady && waitingCopy.Step == "등록된 Mac 연결 대기" && waitingCopy.FileFolderHint == "err");
+            HostViewSnapshot idleView = new HostViewSnapshot(
+                HostViewPhase.Idle, true, false, "", "", "", "", false, true);
+            HostPresentationCopy renewalCopy = HostPresentationCopy.Build(
+                idleView, "", false, false, true, true, "Knot Files", @"C:\Shared", "");
+            Check(renewalCopy.ShareButtonText == PreviewCopy.CertificateRenewalAction && renewalCopy.Title == PreviewCopy.CertificateRenewalTitle);
+            Check(HostPresentationCopy.NetworkSummary(null) == "사용 가능한 연결 경로가 없어요");
+            Check(HostPresentationCopy.NetworkSummary(choices[1]).Contains("Tailscale"));
+
+            bool rFlag = false, cFlag = true;
+            string certMsg;
+            Check(!ShareLifecycle.PrepareCertificateBeforeShare(ref rFlag, ref cFlag, false,
+                delegate { }, delegate { throw new CertificateRenewalRequiredException("expired"); }, out certMsg));
+            Check(rFlag && !cFlag && certMsg.Contains("만료 인증서 갱신하고 공유"));
+            Check(ShareLifecycle.PrepareCertificateBeforeShare(ref rFlag, ref cFlag, false,
+                delegate { }, delegate { }, out certMsg));
+            Check(!rFlag && !cFlag && certMsg == null);
+            rFlag = true;
+            Check(!ShareLifecycle.PrepareCertificateBeforeShare(ref rFlag, ref cFlag, false,
+                delegate { throw new InvalidOperationException("fail"); }, delegate { }, out certMsg));
+            Check(rFlag && certMsg.Contains("만료 인증서 갱신을 완료하지 못해"));
+            Check(ShareLifecycle.PrepareCertificateBeforeShare(ref rFlag, ref cFlag, true,
+                delegate { throw new InvalidOperationException("must not run"); }, delegate { }, out certMsg));
+
+            AdapterChoice resolvedAdapter; FileSharingOptions resolvedScope;
+            NativeUpdateResumeState expired = new NativeUpdateResumeState(true, @"C:\KnotShared", "100.64.0.5", 100);
+            Check(!ShareLifecycle.TryResolveUpdateResume(expired, 200, choices, hasDev, out resolvedAdapter, out resolvedScope));
+            NativeUpdateResumeState validResume = new NativeUpdateResumeState(false, @"C:\KnotShared", "100.64.0.5", 500);
+            Check(!ShareLifecycle.TryResolveUpdateResume(validResume, 200, choices, noDev, out resolvedAdapter, out resolvedScope));
+            Check(ShareLifecycle.TryResolveUpdateResume(validResume, 200, choices, hasDev, out resolvedAdapter, out resolvedScope));
+            Check(resolvedAdapter != null && resolvedAdapter.Address.ToString() == "100.64.0.5" && resolvedScope.RootName == "KnotShared");
         }
     }
 }

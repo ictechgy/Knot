@@ -154,17 +154,8 @@ final class SessionModel: ObservableObject {
          reloadSavedDevicesForNumber: (@MainActor @Sendable () throws -> [SavedNativeDevice])? = nil,
          authorizeDeviceStorage: (@MainActor @Sendable () async throws -> [SavedNativeDevice])? = nil,
          prepareDeviceStorage: (@MainActor @Sendable () throws -> Void)? = nil,
-         writeUpdateResume: @escaping @MainActor @Sendable (String?, TimeInterval) -> Void = { id, expiry in
-             let defaults = UserDefaults(suiteName: "io.knot.native-preview")
-             defaults?.removeObject(forKey: "updateResumeDevice"); defaults?.removeObject(forKey: "updateResumeExpiry")
-             if let id { defaults?.set(id, forKey: "updateResumeDevice"); defaults?.set(expiry, forKey: "updateResumeExpiry") }
-         },
-         takeUpdateResume: @escaping @MainActor @Sendable () -> (String, TimeInterval)? = {
-             let defaults = UserDefaults(suiteName: "io.knot.native-preview")
-             let id = defaults?.string(forKey: "updateResumeDevice"), expiry = defaults?.double(forKey: "updateResumeExpiry") ?? 0
-             defaults?.removeObject(forKey: "updateResumeDevice"); defaults?.removeObject(forKey: "updateResumeExpiry")
-             return id.map { ($0, expiry) }
-         },
+         writeUpdateResume: @escaping @MainActor @Sendable (String?, TimeInterval) -> Void = NativeUpdateResumeStore.defaultWrite,
+         takeUpdateResume: @escaping @MainActor @Sendable () -> (String, TimeInterval)? = NativeUpdateResumeStore.defaultTake,
          makeClipboard: @escaping ClipboardFactory = { ClipboardModel(send: $0) }) {
         self.makeDecoder = makeDecoder; self.expectVideoControl = expectVideoControl
         self.makeClipboard = makeClipboard
@@ -190,19 +181,16 @@ final class SessionModel: ObservableObject {
     func prepareForUpdate() {
         // UI selection may outlive a terminal failure. It does not authorize
         // reconnecting after the updater restarts the app.
-        let candidate: SavedNativeDevice?
-        switch registeredRecovery {
-        case .current: candidate = active ? recoveryDevice : nil
-        case .transient, .suspended: candidate = hasPendingReconnect ? recoveryDevice : nil
-        default: candidate = nil
-        }
-        writeUpdateResume(candidate?.id, candidate == nil ? 0 : Date().addingTimeInterval(300).timeIntervalSince1970)
+        let candidate = NativeUpdateResumeStore.candidate(
+            recovery: registeredRecovery, active: active,
+            hasPendingReconnect: hasPendingReconnect, authorizedDevice: recoveryDevice)
+        let expiry = candidate == nil ? 0 : Date().addingTimeInterval(NativeUpdateResumeStore.windowSeconds).timeIntervalSince1970
+        writeUpdateResume(candidate?.id, expiry)
         disconnect()
     }
     func resumeAfterUpdateIfRequested() {
         guard let (id, expiry) = takeUpdateResume(), autoReconnect,
-              expiry > Date().timeIntervalSince1970,
-              expiry <= Date().addingTimeInterval(300).timeIntervalSince1970 else { return }
+              NativeUpdateResumeStore.isValidWindow(expiry: expiry, now: Date().timeIntervalSince1970) else { return }
         connectSaved(id)
     }
     /// Only an explicit foreground button calls the interactive adapter. Startup,
@@ -231,25 +219,23 @@ final class SessionModel: ObservableObject {
     private func refreshSavedDevices(using loader: @escaping @MainActor @Sendable () throws -> [SavedNativeDevice]) {
         do {
             savedDevices = try readDeviceStore(using: loader)
-            if registrationNeedsRetry {
-                savedDeviceStorageMessage = "키체인 접근을 확인했어요. 자동 재연결을 등록하려면 Windows의 새 번호로 다시 연결하고 ‘내 PC로 등록’을 선택하세요."
-            }
+            if registrationNeedsRetry { savedDeviceStorageMessage = NativeSessionStatusFormatter.storageRetryHint }
             // A successful refresh can observe a removal or replacement made
             // by another app instance. Retire the old target immediately so a
             // completed retry task cannot keep its UI/activity ownership alive.
             if let selectedTrustedDevice, !savedDevices.contains(selectedTrustedDevice) {
                 diagnostics.record(.trust)
-                close(message: "등록된 PC 정보가 변경되어 연결과 자동 복구를 종료했어요. ‘내 PC’를 확인하고 다시 연결하세요.", failed: true)
+                close(message: NativeSessionStatusFormatter.storageChanged, failed: true)
                 self.selectedTrustedDevice = nil
             }
         }
-        catch { status = "등록된 PC를 읽지 못했어요. 키체인 접근을 확인하세요." }
+        catch { status = NativeSessionStatusFormatter.storageLoadFailed }
     }
     func connectSaved(_ id: String) {
         guard !active, !isSystemSleeping, !isAuthorizingSavedDeviceStorage, let device = savedDevices.first(where: { $0.id == id }) else { return }
         clearAutomaticRecovery(); endConnectionActivity(); reconnectAttempt = 0
         guard Invitation.validViewerLabel(viewerLabel) else {
-            phase = .failed; status = "Choose a viewer label of 1–64 UTF-8 bytes without control characters."; return
+            phase = .failed; status = NativeSessionStatusFormatter.invalidViewerLabel; return
         }
         reconnectMethod = .registered
         registrationNeedsRetry = false; savedDeviceStorageMessage = nil
@@ -299,7 +285,7 @@ final class SessionModel: ObservableObject {
         do { try removeSavedDevice(id); savedDevices.removeAll { $0.id == id } }
         catch {
             noteDeviceStorageFailure(error)
-            savedDeviceStorageMessage = storageFailureMessage(error, prefix: "키체인에서 PC 등록을 해제하지 못했어요.")
+            savedDeviceStorageMessage = NativeRecoveryPolicy.storageFailureMessage(error, prefix: "키체인에서 PC 등록을 해제하지 못했어요.")
             if wasSelected {
                 phase = .failed
                 status = "연결은 종료했지만 키체인에서 PC 등록을 해제하지 못했어요. 다시 시도하세요."
@@ -319,25 +305,21 @@ final class SessionModel: ObservableObject {
         pendingRegistration = nil
         do {
             let stored = try readDeviceStore()
-            let matches = stored.filter { $0.certificateSHA256 == invitation.certificateSHA256 }
-            if matches.count == 1, let existing = matches.first {
-                let target = try existing.atAuthenticatedEndpoint(invitation)
-                savedDevices = stored; selectedTrustedDevice = existing; authenticatedRecoveryEndpoint = target
+            let adoption = NativeEnrollmentAdoption.resolve(
+                invitation: invitation, savedDevices: stored, storeUnavailable: false, rememberThisPC: true)
+            if adoption.adoptedExisting, let existing = adoption.selectedDevice {
+                savedDevices = stored; selectedTrustedDevice = existing; authenticatedRecoveryEndpoint = adoption.authenticatedEndpoint
                 registrationNeedsRetry = false; savedDeviceStorageMessage = nil
-                recoveryCredential = target.address == existing.address ? .saved : .authenticatedEndpoint
+                recoveryCredential = adoption.credential
                 registeredRecovery = autoReconnect ? .current(existing) : nil
-                recordRecovery(target.address == existing.address ? .numberAdoptedSaved : .numberAdoptedEndpoint)
+                recordRecovery(adoption.event)
                 updateStreamingStatus(); return
             }
-            if matches.count > 1 {
+            if adoption.credential == .ambiguous {
                 recoveryCredential = .ambiguous; recordRecovery(.numberAmbiguous)
-                status = "같은 호스트의 기존 등록을 여러 개 찾았어요. ‘내 PC’의 등록을 확인하세요. 이번 화면 연결은 유지해요."
-                return
+                status = NativeSessionStatusFormatter.ambiguousRegistration; return
             }
-            guard stored.count < 16 else {
-                status = "등록된 PC는 16대까지 저장할 수 있어요. 기존 PC 등록을 해제한 뒤 다시 시도하세요."
-                return
-            }
+            guard stored.count < 16 else { status = NativeSessionStatusFormatter.registrationLimitReached; return }
             // Production verifies readable storage, creating an empty item only
             // if absent. Never rewrite this earlier snapshot as a write probe:
             // another app copy may have edited it. Final write+readback below
@@ -410,15 +392,12 @@ final class SessionModel: ObservableObject {
     private func noteDeviceStorageFailure(_ error: Error) {
         if let failure = error as? NativeDeviceKeychainFailure { diagnostics.recordKeychainFailure(failure) }
     }
-    private func storageFailureMessage(_ error: Error, prefix: String) -> String {
-        NativeRecoveryPolicy.storageFailureMessage(error, prefix: prefix)
-    }
     private func scheduleReconnect(_ device: SavedNativeDevice) {
         guard !isSystemSleeping, !active, recoveryDevice == device else { return }
         let (delay, nextAttempt) = NativeRecoveryPolicy.nextBackoff(attempt: reconnectAttempt)
         reconnectAttempt = nextAttempt
         beginConnectionActivity()
-        status = "연결이 끊겼어요. \(delay)초 후 등록된 PC에 다시 연결해요. 복구될 때까지 계속 시도해요."
+        status = NativeSessionStatusFormatter.reconnectScheduled(delaySeconds: delay)
         let run = identity
         reconnectTask = Task { [weak self] in
             guard let self else { return }
@@ -433,10 +412,8 @@ final class SessionModel: ObservableObject {
         diagnostics.record(reason)
         recordRecovery(.transportFailure)
         let device = recoveryDevice
-        let message: String
-        if device != nil { message = "연결이 끊겼어요. Windows의 공유 상태와 네트워크를 확인하세요." }
-        else if selectedTrustedDevice != nil { message = "연결이 끊겼어요. Windows의 공유 상태와 네트워크를 확인한 뒤 등록된 PC를 선택해 다시 연결하세요." }
-        else { message = "The network connection stopped. Check Windows sharing and the network before reconnecting." }
+        let message = NativeSessionStatusFormatter.transportFailure(
+            hasRecoveryDevice: device != nil, hasSelectedTrustedDevice: selectedTrustedDevice != nil)
         close(message: message, failed: true, retainingActivity: device != nil && !isSystemSleeping)
         if let device, !isSystemSleeping, let authorization = selectedTrustedDevice,
            savedDevices.contains(authorization), device.hasSameCredential(as: authorization) {
@@ -476,7 +453,7 @@ final class SessionModel: ObservableObject {
             savedDeviceLoadUnavailable = true
             if selectedTrustedDevice == nil { recoveryCredential = .storeUnavailable }
             noteDeviceStorageFailure(error)
-            savedDeviceStorageMessage = storageFailureMessage(error,
+            savedDeviceStorageMessage = NativeRecoveryPolicy.storageFailureMessage(error,
                 prefix: "등록된 PC를 읽지 못했어요. 새 번호로 연결해도 자동 재연결은 준비되지 않아요.")
             recordRecovery(.savedDevicesLoadFailed); throw error
         }
@@ -506,8 +483,7 @@ final class SessionModel: ObservableObject {
         isSystemSleeping = true
         recordRecovery(.willSleep)
         if hadConnection {
-            close(message: candidate == nil ? "잠자기로 연결을 종료했어요. 새 번호로 다시 연결하세요." :
-                "Mac이 잠자기 상태예요. 복귀하면 등록된 PC에 다시 연결해요.", failed: false)
+            close(message: NativeSessionStatusFormatter.sleepClose(hasCandidate: candidate != nil), failed: false)
         } else { clearAutomaticRecovery() }
         if let candidate, let authorization = selectedTrustedDevice,
            savedDevices.contains(authorization), candidate.hasSameCredential(as: authorization) {
@@ -548,25 +524,22 @@ final class SessionModel: ObservableObject {
         if outcome.clearSelectedDevice { selectedTrustedDevice = nil }
         fail(outcome.message)
     }
-    func review(_ secret: String) {
-        guard !active, !isSystemSleeping else { return }
+    private func resetForManualInvitation() {
         clearAutomaticRecovery(); endConnectionActivity(); identity = UUID(); reconnectAttempt = 0
         selectedTrustedDevice = nil; pendingRegistration = nil
         authenticatedRecoveryEndpoint = nil; recoveryCredential = .none
         recordRecovery(.invitationTemporary)
-        reconnectMethod = .invitation
-        numberAuthorized = false
+        reconnectMethod = .invitation; numberAuthorized = false
+    }
+    func review(_ secret: String) {
+        guard !active, !isSystemSleeping else { return }
+        resetForManualInvitation()
         do { invitation = try Invitation(secret); phase = .idle; status = "Review the private address and exact certificate pin below. Trust lasts for this connection only." }
         catch { invitation = nil; phase = .failed; status = "Invalid invitation. Ask the host to create a fresh native invitation." }
     }
     func connect() {
         guard !active, !isSystemSleeping else { return }
-        clearAutomaticRecovery(); endConnectionActivity(); identity = UUID(); reconnectAttempt = 0
-        selectedTrustedDevice = nil; pendingRegistration = nil
-        authenticatedRecoveryEndpoint = nil; recoveryCredential = .none
-        recordRecovery(.invitationTemporary)
-        reconnectMethod = .invitation
-        numberAuthorized = false
+        resetForManualInvitation()
         startConnection()
     }
     func connectAuthenticated(_ enrollment: AuthenticatedEnrollment) {
@@ -583,28 +556,19 @@ final class SessionModel: ObservableObject {
                 savedDevices = try readDeviceStore(using: reloadSavedDevicesForNumber)
             } catch { /* readDeviceStore retains the actionable storage failure. */ }
         }
-        let matches = savedDeviceLoadUnavailable ? [] : savedDevices.filter {
-            $0.certificateSHA256 == authenticatedInvitation.certificateSHA256
-        }
-        selectedTrustedDevice = nil; authenticatedRecoveryEndpoint = nil
-        let adoptionEvent: NativeRecoveryEvent
-        if savedDeviceLoadUnavailable {
-            recoveryCredential = .storeUnavailable; adoptionEvent = .numberStoreUnavailable
-        } else if matches.count == 1, let existing = matches.first,
-                  let target = try? existing.atAuthenticatedEndpoint(authenticatedInvitation) {
-            selectedTrustedDevice = existing; authenticatedRecoveryEndpoint = target
-            registrationNeedsRetry = false; savedDeviceStorageMessage = nil
-            recoveryCredential = target.address == existing.address ? .saved : .authenticatedEndpoint
-            adoptionEvent = target.address == existing.address ? .numberAdoptedSaved : .numberAdoptedEndpoint
-        } else if matches.count > 1 {
-            recoveryCredential = .ambiguous; adoptionEvent = .numberAmbiguous
-        } else { recoveryCredential = .none; adoptionEvent = .numberTemporary }
+        let adoption = NativeEnrollmentAdoption.resolve(
+            invitation: authenticatedInvitation, savedDevices: savedDevices,
+            storeUnavailable: savedDeviceLoadUnavailable, rememberThisPC: rememberThisPC)
+        selectedTrustedDevice = adoption.selectedDevice
+        authenticatedRecoveryEndpoint = adoption.authenticatedEndpoint
+        if adoption.adoptedExisting { registrationNeedsRetry = false; savedDeviceStorageMessage = nil }
+        recoveryCredential = adoption.credential
         registeredRecovery = autoReconnect ? selectedTrustedDevice.map(NativeRegisteredRecovery.current) : nil
         reconnectAttempt = 0
         // An already saved identity needs a fresh proof on recovery, never an
         // implicit re-registration or key rotation, even when Remember is on.
-        pendingRegistration = rememberThisPC && matches.isEmpty && !savedDeviceLoadUnavailable ? authenticatedInvitation : nil
-        recordRecovery(adoptionEvent)
+        pendingRegistration = adoption.shouldPendingRegister ? authenticatedInvitation : nil
+        recordRecovery(adoption.event)
         if !autoReconnect { recordRecovery(.recoveryDisabled) }
         invitation = authenticatedInvitation
         viewerLabel = enrollment.viewerName
@@ -616,9 +580,7 @@ final class SessionModel: ObservableObject {
         reconnectTask?.cancel(); reconnectTask = nil
         guard !active, let invitation else { return }
         let label = viewerLabel
-        guard Invitation.validViewerLabel(label) else {
-            fail("Choose a viewer label of 1–64 UTF-8 bytes without control characters."); return
-        }
+        guard Invitation.validViewerLabel(label) else { fail(NativeSessionStatusFormatter.invalidViewerLabel); return }
         beginConnectionActivity()
         let id = UUID(); identity = id; phase = .connecting; status = "Checking the secure connection…"
         input = InputBuffer(); inputRecovery = false
@@ -639,7 +601,7 @@ final class SessionModel: ObservableObject {
                 self.connectedAt = .now
                 self.lastIncoming = .now
                 self.phase = .approval
-                self.status = self.numberAuthorized ? "Number verified. Preparing the host desktop…" : "Certificate verified. Waiting for host approval and native encoder startup…"
+                self.status = NativeSessionStatusFormatter.approvalWait(numberAuthorized: self.numberAuthorized)
                 self.startTicker(id: id)
                 let packets = NativePacketReader(channel: transport, videoControlVersion: 1)
                 self.packetReader = packets
@@ -774,8 +736,9 @@ final class SessionModel: ObservableObject {
         }
     }
     private func updateStreamingStatus() {
-        let reception = displayBehind ? "Display is behind; still receiving decoded images." : "Receiving the host desktop."
-        let value = reception + (inputRecovery ? " Input paused; click the desktop to resume." : (selectedTrustedDevice == nil ? " Temporary trust; no saved pairing." : " Registered device; encrypted connection."))
+        let value = NativeSessionStatusFormatter.streaming(
+            displayBehind: displayBehind, inputRecovery: inputRecovery,
+            hasSelectedTrustedDevice: selectedTrustedDevice != nil)
         if status != value { status = value }
     }
     private func presentationFailed() {
@@ -792,17 +755,13 @@ final class SessionModel: ObservableObject {
     }
     func handleHostError(_ code: String) {
         let issue = NativeRecoveryPolicy.issue(forHostErrorCode: code)
-        if NativeRecoveryPolicy.shouldRetryHostError(
-            phaseIsApproval: phase == .approval,
-            hasRecoveryDevice: recoveryDevice != nil,
-            code: code
-        ) {
+        if NativeRecoveryPolicy.shouldRetryHostError(phaseIsApproval: phase == .approval, hasRecoveryDevice: recoveryDevice != nil, code: code) {
             transportFailed(reason: issue)
         } else {
             diagnostics.record(issue)
-            if code == "protocol", phase == .approval {
-                fail("연결 중 화질 조절에는 Mac과 Windows 앱 모두 Native.18 이상이 필요해요. 두 앱을 업데이트한 뒤 새 번호로 연결하세요.")
-            } else { fail(NativeRecoveryPolicy.hostErrorMessage(code)) }
+            fail(code == "protocol" && phase == .approval
+                ? NativeSessionStatusFormatter.protocolApprovalUpgrade
+                : NativeRecoveryPolicy.hostErrorMessage(code))
         }
     }
     private func startTicker(id: UUID) {
@@ -845,37 +804,32 @@ final class SessionModel: ObservableObject {
         if verdict == .silenceTimeout { transportFailed(reason: .silenceDeadline); return false }
         return true
     }
+    private var inputGate: NativeSessionInputGate {
+        NativeSessionInputGate(
+            isStreaming: phase == .streaming, inputRecovery: inputRecovery,
+            fileUIInputSuspended: fileUIInputSuspended, videoBlocksInput: videoControl?.blocksInput == true)
+    }
     @discardableResult func sendControl(_ packet: Packet) -> Bool {
-        guard [.clipboardRequest, .qualityPreference, .qualityFeedback].contains(packet.kind),
-              phase == .streaming, !fileUIInputSuspended,
-              packet.kind == .qualityFeedback || videoControl?.blocksInput != true else { return false }
+        guard inputGate.canSendControl(kind: packet.kind) else { return false }
         do {
             try input.append(packet)
             if packet.kind != .qualityFeedback { acceptedLocalInteraction() }
             pumpWriter(); return true
         }
-        catch {
-            if input.needsRecovery { inputQueueSaturated() }
-            return false
-        }
+        catch { if input.needsRecovery { inputQueueSaturated() }; return false }
     }
     @discardableResult func send(_ packet: Packet) -> Bool {
         if consumeVideoResumeGesture() { return false }
-        guard packet.kind != .videoControl, phase == .streaming, !inputRecovery, !fileUIInputSuspended, videoControl?.blocksInput != true else { return false }
+        guard packet.kind != .videoControl, inputGate.canSendInput else { return false }
         do { try input.append(packet); acceptedLocalInteraction(); pumpWriter(); return true }
-        catch {
-            inputQueueSaturated()
-            return false
-        }
+        catch { inputQueueSaturated(); return false }
     }
     private func inputQueueSaturated() {
-        inputEpoch &+= 1
-        surface?.forgetHeldKeys()
-        inputRecovery = true; status = "Input paused after queue saturation. Click the desktop to resume."; pumpWriter()
+        inputEpoch &+= 1; surface?.forgetHeldKeys()
+        inputRecovery = true; status = NativeSessionInputGate.queueSaturatedStatus; pumpWriter()
     }
     func captureExplorerDrag(nonce: Data) async throws -> [NativeFileEntry] {
-        guard nonce.count == 16, phase == .streaming, let files, !files.isBusy,
-              !inputRecovery, !fileUIInputSuspended, videoControl?.blocksInput != true else { throw NativeFileError.busy }
+        guard let files, inputGate.canCaptureExplorerDrag(nonceCount: nonce.count, hasFiles: true, filesBusy: files.isBusy) else { throw NativeFileError.busy }
         let run = identity
         // This barrier shares the bounded ordered input queue with the accepted
         // left-down and moves. The file socket alone cannot authorize a drag.
@@ -893,15 +847,13 @@ final class SessionModel: ObservableObject {
         // Empty AppKit commits are a no-op, including while input is paused.
         guard !text.isEmpty else { return true }
         if consumeVideoResumeGesture() { return false }
-        guard phase == .streaming, !inputRecovery, !fileUIInputSuspended, videoControl?.blocksInput != true else { return false }
+        guard inputGate.canSendInput else { return false }
         let packet: Packet
         do { packet = try Input.text(text) }
         catch {
             // Reject the whole commit rather than silently dropping or splitting
             // it. Revoke queued/held input until an explicit desktop click.
-            releaseInput()
-            status = "Text was too long or contained unsupported characters. Click the desktop and enter smaller parts."
-            return false
+            releaseInput(); status = NativeSessionInputGate.invalidTextStatus; return false
         }
         return send(packet)
     }
@@ -917,40 +869,32 @@ final class SessionModel: ObservableObject {
     /// Preserve an existing focus/recovery pause without pausing normal typing.
     @discardableResult func prepareClipboardGesture() -> Bool {
         if consumeVideoResumeGesture() { return false }
-        guard phase == .streaming, !fileUIInputSuspended, videoControl?.blocksInput != true else { return false }
-        acceptedLocalInteraction()
-        clipboard?.cancel()
-        let wasPaused = inputRecovery
-        inputEpoch &+= 1
+        guard inputGate.canPrepareClipboard else { return false }
+        acceptedLocalInteraction(); clipboard?.cancel()
+        let wasPaused = inputRecovery; inputEpoch &+= 1
         do { try input.appendReleaseBarrier() }
         catch {
             inputRecovery = true; surface?.forgetHeldKeys(); pumpWriter()
-            status = "Input paused after queue saturation. Click the desktop to resume."
-            return false
+            status = NativeSessionInputGate.queueSaturatedStatus; return false
         }
         if !wasPaused { input.recover() }
-        surface?.forgetHeldKeys()
-        pumpWriter()
-        return true
+        surface?.forgetHeldKeys(); pumpWriter(); return true
     }
     func releaseInput() {
         clipboard?.cancel()
         guard active else { return }
-        inputEpoch &+= 1
-        input.revoke(); inputRecovery = true; surface?.forgetHeldKeys(); pumpWriter()
+        inputEpoch &+= 1; input.revoke(); inputRecovery = true; surface?.forgetHeldKeys(); pumpWriter()
         if phase == .streaming {
             if displayBehind { updateStreamingStatus() }
             else { status = "Input paused. Click the desktop to resume." }
         }
     }
     func recoverInput() {
-        guard !fileUIInputSuspended else { return }
-        guard phase == .streaming else { return }
+        guard !fileUIInputSuspended, phase == .streaming else { return }
         acceptedLocalInteraction()
         // The gesture that resumes video is consumed locally, never replayed.
         guard videoControl?.blocksInput != true else { return }
-        input.recover(); inputRecovery = false
-        updateStreamingStatus()
+        input.recover(); inputRecovery = false; updateStreamingStatus()
     }
     /// Returning input wakes automatically paused video but is never replayed.
     /// Manual pause still requires the explicit Resume action.
@@ -959,9 +903,8 @@ final class SessionModel: ObservableObject {
         return consumeVideoResumeGesture()
     }
     @discardableResult func consumeVideoResumeGesture() -> Bool {
-        guard phase == .streaming, !fileUIInputSuspended, let videoControl, videoControl.blocksInput else { return false }
-        acceptedLocalInteraction()
-        return true
+        guard inputGate.canResumeVideo else { return false }
+        acceptedLocalInteraction(); return true
     }
     func setFileUIInputSuspended(_ suspended: Bool) {
         fileUIInputSuspended = suspended
@@ -1012,8 +955,7 @@ final class SessionModel: ObservableObject {
     func disconnect() {
         let registered = selectedTrustedDevice != nil
         reconnectTask?.cancel(); reconnectTask = nil; reconnectAttempt = 0
-        close(message: registered ? "연결을 종료했어요. 등록된 PC를 선택하거나 새 번호로 연결하세요." :
-            "Disconnected. Reconnect with a fresh invitation.", failed: false)
+        close(message: NativeSessionStatusFormatter.disconnect(hasSelectedTrustedDevice: registered), failed: false)
         selectedTrustedDevice = nil
         recoveryCredential = .none; recordRecovery(.manualDisconnect)
     }

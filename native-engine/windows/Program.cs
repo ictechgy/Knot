@@ -316,15 +316,12 @@ namespace Knot.NativePreview
                 NativeUpdateResumeState updateResume = NativePreferences.ConsumeUpdateResume();
                 if (updateResume != null) Shown += delegate {
                     try {
-                        if (updateResume.UntilTicks <= DateTime.UtcNow.Ticks) return;
                         List<AdapterChoice> currentAdapters = new List<AdapterChoice>();
                         foreach (object item in addresses.Items) { AdapterChoice choice = item as AdapterChoice; if (choice != null) currentAdapters.Add(choice); }
-                        AdapterChoice restoredAdapter = NativePreferences.SelectResumeAdapter(updateResume.Address, currentAdapters);
-                        if (restoredAdapter == null || NativeTrustedDevices.List().Count == 0) return;
+                        AdapterChoice restoredAdapter; FileSharingOptions scope;
+                        if (!ShareLifecycle.TryResolveUpdateResume(updateResume, DateTime.UtcNow.Ticks, currentAdapters, null, out restoredAdapter, out scope)) return;
+                        // Restore the exact prior consent before any listener or file scope can be constructed; never use default scope.
                         addresses.SelectedItem = restoredAdapter;
-                        // Restore the exact prior consent before any listener or
-                        // file scope can be constructed; never use default scope.
-                        FileSharingOptions scope = new FileSharingOptions(updateResume.FileRootPath);
                         fileRootPath = updateResume.FileRootPath; fileRootName = scope.RootName;
                         allowFiles.Checked = updateResume.AllowFiles;
                         ApplyCurrentPresentation(); StartShare();
@@ -370,14 +367,7 @@ namespace Knot.NativePreview
         }
         private static string ReadBuildVersion() { return ReadBuildVersion(NativeUpdateConfiguration.Load); }
         internal static string ReadBuildVersion(Func<NativeUpdateConfiguration> readConfiguration)
-        {
-            // Public embedded metadata only. InvalidDataException is not an
-            // IOException on .NET Framework; a bad label must not crash startup.
-            try { NativeUpdateConfiguration config = readConfiguration(); return config == null ? null : config.Version; }
-            catch (System.IO.InvalidDataException) { return null; }
-            catch (System.IO.IOException) { return null; }
-            catch (FormatException) { return null; }
-        }
+        { return HostPresentationCopy.ReadBuildVersion(readConfiguration); }
         private Control BuildSidebar()
         {
             Panel rail = new Panel { Dock = DockStyle.Fill, BackColor = PreviewStyle.Rail, Margin = Padding.Empty, Padding = new Padding(P(18), P(28), P(18), P(22)) };
@@ -430,11 +420,8 @@ namespace Knot.NativePreview
             TableLayoutPanel help = Column(); help.Padding = new Padding(P(32), 0, P(32), P(20));
             PreviewCard steps = new PreviewCard(scale); steps.Dock = DockStyle.Top;
             Label title = MakeLabel("8자리 번호로 연결하기", 17, FontStyle.Bold); title.Margin = new Padding(0, 0, 0, P(20)); steps.Content.Controls.Add(title);
-            AddHelpStep(steps.Content, "01  Windows에서 공유 시작", "이 Windows와 Mac에서 Knot Native Preview를 여세요. 이 PC의 ‘화면 공유 시작’을 누르면 8자리 번호가 표시돼요. 같은 Wi-Fi나 Tailscale에 연결되어 있어야 해요.");
-            AddHelpStep(steps.Content, "02  Mac에서 PC 찾기 → 이 PC 선택", "Mac의 ‘주변 PC 찾기’를 누르고 Windows 공유 화면의 이름·주소와 비교해 이 PC를 선택하세요. PC를 선택해야 다음 번호 입력 화면이 나와요. Tailscale이나 검색이 안 되는 환경에서는 Mac의 ‘다른 연결 방법’에서 이 Windows의 연결 네트워크 주소로 찾으세요.");
-            AddHelpStep(steps.Content, "03  Mac에서 8자리 번호 입력", "선택한 이 PC의 Knot 번호를 Mac에 입력하고 ‘이 PC에 연결’을 누르세요. 화면·입력과, 파일 공유를 켰다면 공유 폴더 및 직접 끌어온 탐색기 항목을 허용해요. Windows에서 추가 승인은 없어요. 번호는 2분·1회용이며 만료되면 다시 공유하세요.");
-            AddHelpStep(steps.Content, "연결 중 파일·폴더 주고받기", "Mac의 ‘파일’에서 파일·폴더를 보내거나 받으세요. Finder 항목을 원격 화면에 놓으면 표시한 공유 폴더로 복사돼요. 탐색기 항목은 버튼을 누른 채 화면 밖 Finder로 끌어오고, Mac 쪽 아이콘이 나타난 뒤 놓으세요. 목록의 ‘받기’도 사용할 수 있어요. 최대 8GiB이며 원본과 기존 파일은 유지해요. 앱 패키지·링크·백그라운드 클립보드 동기화는 지원하지 않아요. 텍스트는 Mac의 ⌘C/V로 직접 옮겨요.");
-            Label legacyHelp = MakeLabel("고급의 긴 연결코드 방식을 선택했다면 Mac에 코드를 붙여 넣은 뒤, Windows에서 연결 요청을 허용해주세요.", 9, FontStyle.Regular);
+            foreach (HostHelpStep step in HostPresentationCopy.HelpSteps) AddHelpStep(steps.Content, step.Title, step.Description);
+            Label legacyHelp = MakeLabel(HostPresentationCopy.LegacyHelpNotice, 9, FontStyle.Regular);
             legacyHelp.ForeColor = PreviewStyle.Muted; legacyHelp.Margin = Padding.Empty; steps.Content.Controls.Add(legacyHelp);
             PreviewButton returnToSharing = ActionButton("이 PC 공유로 돌아가기", PreviewButtonKind.Secondary);
             returnToSharing.Margin = new Padding(0, P(16), 0, 0);
@@ -442,7 +429,7 @@ namespace Knot.NativePreview
             help.Controls.Add(steps);
             PreviewCard scope = new PreviewCard(scale); scope.Dock = DockStyle.Top;
             Label scopeTitle = MakeLabel("이번 미리보기에서 알아둘 점", 12, FontStyle.Bold); scopeTitle.Margin = new Padding(0, 0, 0, P(10)); scope.Content.Controls.Add(scopeTitle);
-            scope.Content.Controls.Add(MakeLabel("번호는 2분 동안 한 번만 사용할 수 있어요. Mac에서 내 PC로 등록하면 다음에는 번호 없이 연결할 수 있어요.\r\n\r\n로그인된 Windows 기본 SDR 가로 화면과 하드웨어 H.264 인코더가 필요해요.\r\n\r\n공유 전 ‘Windows 재생 소리 포함’을 켜면 Mac에서 소리를 들어요. 마이크는 제외해요. 무모니터·HDR·잠금/UAC 화면은 아직 지원하지 않아요. 자동 업데이트는 서명된 공개 배포 피드 구성 후 사용할 수 있어요.\r\n\r\n긴 연결코드 복사는 현재 클립보드를 바꾸고 Windows 기록·클라우드 제외를 요청해요. 다른 프로그램의 현재 클립보드 접근까지 막지는 않아요.\r\n\r\n중지는 입력 해제를 요청해요. Windows가 거부하면 제한된 재시도로 해제 성공을 보장할 수는 없어요.", 10, FontStyle.Regular));
+            scope.Content.Controls.Add(MakeLabel(HostPresentationCopy.ScopeNotice, 10, FontStyle.Regular));
             updateNotice = MakeLabel("서명된 업데이트 배포를 준비하고 있어요.", 10, FontStyle.Regular); scope.Content.Controls.Add(updateNotice);
             updateAction = ActionButton("업데이트 확인", PreviewButtonKind.Secondary);
             updateAction.Click += async delegate { if (updates == null) return; if (updates.Available) InstallUpdate(); else await updates.CheckAsync(); };
@@ -598,8 +585,7 @@ namespace Knot.NativePreview
         }
         private void UpdateNetwork()
         {
-            AdapterChoice selected = addresses.SelectedItem as AdapterChoice;
-            if (networkValue != null) networkValue.Text = selected == null ? "사용 가능한 연결 경로가 없어요" : selected.FriendlyName + "  ·  " + selected.Address + (selected.IsOverlay ? "  ·  Tailscale" : "");
+            if (networkValue != null) networkValue.Text = HostPresentationCopy.NetworkSummary(addresses.SelectedItem as AdapterChoice);
         }
         private HostViewSnapshot CurrentSnapshot()
         {
@@ -613,80 +599,43 @@ namespace Knot.NativePreview
         private void ApplyPresentation(HostViewSnapshot view)
         {
             bool idle = view.Phase == HostViewPhase.Idle || view.Phase == HostViewPhase.Stopped || view.Phase == HostViewPhase.Failed;
-            privacy.Text = PreviewCopy.Privacy(view.EnrollmentMode, allowFiles.Checked);
-            if (allowAudio.Checked) privacy.Text += " Windows 재생 소리도 포함해요. 마이크는 공유하지 않아요.";
-            badge.Text = "●  " + PreviewCopy.Phase(view.Phase);
+            bool certificateConversion = idle && !view.RunPresent && !legacyMode.Checked && certificateCompatibilityRequired;
+            bool certificateRenewal = idle && !view.RunPresent && !legacyMode.Checked && certificateRenewalRequired;
+            string rawCode = fixtureMode ? fixtureCode : server == null ? "" : server.EnrollmentCode;
+            HostPresentationCopy text = HostPresentationCopy.Build(view, rawCode, allowFiles.Checked, allowAudio.Checked,
+                certificateRenewal, certificateConversion, fileRootName, fileRootPath, rawFileStatus);
+            privacy.Text = text.Privacy;
+            badge.Text = text.Badge;
             badge.ForeColor = view.Phase == HostViewPhase.Failed ? PreviewStyle.Warning : PreviewStyle.Muted;
-            stateStep.Text = view.Phase == HostViewPhase.Failed ? "공유 준비 확인" : idle ? "01  화면 공유" : view.Phase == HostViewPhase.Invitation ? "02  Mac에 코드 보내기" : "03  연결 확인";
-            stateTitle.Text = view.Phase == HostViewPhase.Failed ? "공유 준비를 확인해주세요" : view.Phase == HostViewPhase.Stopped ? "새 코드로 다시 연결하세요" : idle ? "Mac에서 이 화면을 사용하세요" : view.Phase == HostViewPhase.Invitation ? "연결 코드를 Mac에 보내세요" : view.Phase == HostViewPhase.Request ? "이 Mac의 연결을 허용할까요?" : view.Phase == HostViewPhase.Sharing ? "Windows 화면을 전송하고 있어요" : view.Phase == HostViewPhase.Stopping ? "화면 공유를 마치고 있어요" : "Windows 화면을 준비하고 있어요";
-            stateDescription.Text = view.Phase == HostViewPhase.Failed ? view.Status : view.Phase == HostViewPhase.Stopped ? "이전 연결의 권한은 끝났어요.\r\n공유를 시작하면 새 연결 코드가 만들어져요." : idle ? "공유를 시작하면 연결 코드가 만들어져요.\r\nMac에서 코드를 확인한 뒤 이 PC에서 연결을 허용해주세요." : view.Phase == HostViewPhase.Invitation ? "Mac의 Knot Native Preview에 붙여 넣으세요.\r\n연결 코드는 2분 동안 한 번만 사용할 수 있어요." : view.Phase == HostViewPhase.Request ? "직접 연결을 요청한 Mac인지 이름과 주소를 확인해주세요." : view.Phase == HostViewPhase.Sharing ? "이 PC의 화면과 입력이 공유 중이에요.\r\n등록한 Mac은 저장한 PC로 다시 연결할 수 있어요." : view.Phase == HostViewPhase.Stopping ? "이번 연결의 권한을 종료하고 있어요. 정리가 끝나면 새 코드를 만들 수 있어요." : "연결은 허용됐어요. 인코더와 전송 준비가 끝날 때까지 잠시 기다려주세요.";
-            if (view.EnrollmentMode)
-            {
-                if (idle)
-                {
-                    stateStep.Text = "1 / 3  Windows에서 공유 시작";
-                    stateTitle.Text = view.Phase == HostViewPhase.Failed ? "공유 준비를 확인해주세요" : view.Phase == HostViewPhase.Stopped ? "새 번호로 다시 연결하세요" : PreviewCopy.ShareTitle;
-                    if (view.Phase != HostViewPhase.Failed) stateDescription.Text = PreviewCopy.Onboarding;
-                }
-                else if (view.Phase == HostViewPhase.Invitation)
-                {
-                    stateStep.Text = "2 → 3 / 3  Mac에서 PC 선택 → 번호 입력";
-                    stateTitle.Text = PreviewCopy.NumberTitle;
-                    stateDescription.Text = PreviewCopy.NumberInstruction;
-                }
-            }
-            if (view.Phase == HostViewPhase.RegisteredWaiting)
-            {
-                stateStep.Text = "등록된 Mac 연결 대기";
-                stateTitle.Text = "등록된 Mac의 재연결을 기다려요";
-                stateDescription.Text = "일회용 번호는 끝났지만 등록한 Mac은 ‘내 PC’에서 연결할 수 있어요. 새 Mac을 등록하려면 공유를 중지한 뒤 다시 시작해주세요.";
-            }
+            stateStep.Text = text.Step; stateTitle.Text = text.Title; stateDescription.Text = text.Description;
             SetViewVisible(requestPanel, view.ViewerLabel.Length > 0 && (view.Phase == HostViewPhase.Request || view.Phase == HostViewPhase.Preparing || view.Phase == HostViewPhase.Sharing));
             requestName.Text = view.ViewerLabel + "  ·  확인되지 않은 이름";
             requestAddress.Text = "연결 주소  " + view.ObservedAddress;
             SetViewVisible(trustPanel, view.Pin.Length != 0 && (!view.EnrollmentMode || networkExpanded));
             if (pin.Text != view.Pin) pin.Text = view.Pin;
-            string code = view.EnrollmentMode && view.Phase == HostViewPhase.Invitation ? (fixtureMode ? fixtureCode : server == null ? "" : server.EnrollmentCode) : "";
-            enrollmentCode.Text = code.Length == 8 ? code.Substring(0, 4) + " " + code.Substring(4) : "";
-            enrollmentCode.AccessibleName = code.Length == 8 ? "연결번호 " + string.Join(" ", Array.ConvertAll<char, string>(code.ToCharArray(), delegate(char c) { return c.ToString(); })) : "8자리 일회용 연결번호";
-            SetViewVisible(enrollmentCode, view.EnrollmentMode && view.Phase == HostViewPhase.Invitation);
-            bool numberReady = view.EnrollmentMode && view.Phase == HostViewPhase.Invitation;
-            AdapterChoice selected = addresses.SelectedItem as AdapterChoice;
-            hostIdentity.Text = advertisedName + "\r\n" + (selected == null ? "연결 주소 없음" : selected.Address.ToString());
-            SetViewVisible(hostIdentity, numberReady); SetViewVisible(numberLifetime, numberReady);
-            SetViewVisible(share, idle); share.Enabled = idle && view.HasAddress && !view.RunPresent;
-            bool certificateConversion = idle && !view.RunPresent && !legacyMode.Checked && certificateCompatibilityRequired;
-            bool certificateRenewal = idle && !view.RunPresent && !legacyMode.Checked && certificateRenewalRequired;
-            share.Text = certificateRenewal ? PreviewCopy.CertificateRenewalAction : certificateConversion ? PreviewCopy.CertificateConversionAction : "화면 공유 시작";
-            if (certificateRenewal) {
-                stateTitle.Text = PreviewCopy.CertificateRenewalTitle;
-                stateDescription.Text = PreviewCopy.CertificateRenewalDisclosure;
-            }
-            else if (certificateConversion) {
-                stateTitle.Text = PreviewCopy.CertificateConversionTitle;
-                stateDescription.Text = PreviewCopy.CertificateConversionDisclosure;
-            }
+            enrollmentCode.Text = text.FormattedEnrollmentCode;
+            enrollmentCode.AccessibleName = text.EnrollmentAccessibleName;
+            SetViewVisible(enrollmentCode, text.NumberReady);
+            hostIdentity.Text = HostPresentationCopy.HostIdentityText(advertisedName, addresses.SelectedItem as AdapterChoice);
+            SetViewVisible(hostIdentity, text.NumberReady); SetViewVisible(numberLifetime, text.NumberReady);
+            SetViewVisible(share, text.Idle); share.Enabled = text.Idle && view.HasAddress && !view.RunPresent;
+            share.Text = text.ShareButtonText;
             SetViewVisible(copy, !view.EnrollmentMode && view.Phase == HostViewPhase.Invitation); copy.Enabled = !view.EnrollmentMode && view.Phase == HostViewPhase.Invitation && view.CanCopy && view.RunPresent;
             SetViewVisible(approve, !view.EnrollmentMode && view.Phase == HostViewPhase.Request); SetViewVisible(decline, !view.EnrollmentMode && view.Phase == HostViewPhase.Request);
             approve.Enabled = decline.Enabled = !view.EnrollmentMode && view.Phase == HostViewPhase.Request && view.RunPresent;
             SetViewVisible(stop, view.RunPresent); stop.Enabled = view.RunPresent && view.Phase != HostViewPhase.Stopping;
             addresses.Enabled = legacyMode.Enabled = !view.RunPresent; networkDisclosure.Enabled = true;
             qualityProfiles.Enabled = !view.RunPresent;
-            SetViewVisible(qualityCard, idle && !view.RunPresent);
-            shareScope.Text = allowFiles.Checked ? "화면·입력 + 공유 폴더 ‘" + fileRootName + "’ + 직접 끌어온 탐색기 항목" : "허용 범위: 화면과 입력 · 파일 공유 꺼짐";
-            if (allowAudio.Checked) shareScope.Text += " · Windows 재생 소리 (마이크 제외)";
-            SetViewVisible(shareScope, idle);
+            SetViewVisible(qualityCard, text.Idle && !view.RunPresent);
+            shareScope.Text = text.ShareScopeText; SetViewVisible(shareScope, text.Idle);
             allowFiles.Enabled = chooseFileFolder.Enabled = !view.RunPresent;
             allowAudio.Enabled = !view.RunPresent;
             chooseFileFolder.Visible = !view.RunPresent;
             openFileFolder.Visible = view.RunPresent && view.Phase == HostViewPhase.Sharing && allowFiles.Checked;
             openFileFolder.Enabled = rawFileStatus.Length == 0;
-            fileFolderValue.Text = allowFiles.Checked ? fileRootPath : "파일 공유 꺼짐 · 화면과 입력만 허용해요";
-            fileFolderHint.Text = rawFileStatus.Length != 0 ? rawFileStatus : view.Phase == HostViewPhase.Sharing ?
-                "Mac의 ‘파일’에서 파일·폴더를 주고받으세요. 탐색기에서 선택한 항목을 화면 밖 Finder로 직접 끌어올 수도 있어요." :
-                "Mac에서 보낸 파일·폴더는 여기에 복사돼요. 이 폴더 목록과 직접 끌어온 탐색기 항목만 Mac에 제공해요.";
+            fileFolderValue.Text = text.FileFolderValue; fileFolderHint.Text = text.FileFolderHint;
             fileFolderHint.ForeColor = rawFileStatus.Length == 0 ? PreviewStyle.Muted : PreviewStyle.Warning;
-            SetViewVisible(filesCard, idle || view.Phase == HostViewPhase.Sharing);
+            SetViewVisible(filesCard, text.Idle || view.Phase == HostViewPhase.Sharing);
             if (status.Text != view.Status) status.Text = view.Status;
             ApplyResponsiveLayout(); UpdateWrapWidths();
         }
@@ -855,30 +804,13 @@ namespace Knot.NativePreview
         private void StartShareFromButton()
         {
             if (closing || server != null) return;
-            if (certificateRenewalRequired && !legacyMode.Checked) {
-                try {
-                    RunCertificate.RenewExpiredPersistent();
-                    certificateRenewalRequired = false; certificateCompatibilityRequired = false;
-                }
-                catch {
-                    FailShareStart("만료 인증서 갱신을 완료하지 못해 공유를 시작하지 않았어요. 등록 초기화가 진행됐을 수 있으므로, 갱신 후 Mac에서 이전 PC를 지우고 새 번호로 다시 등록해주세요.");
-                    return;
-                }
-            }
-            else if (certificateCompatibilityRequired && !legacyMode.Checked) {
-                try {
-                    RunCertificate.ConvertPersistentForCompatibility();
-                    certificateCompatibilityRequired = false;
-                }
-                catch (CertificateRenewalRequiredException) {
-                    certificateCompatibilityRequired = false; certificateRenewalRequired = true;
-                    FailShareStart("저장된 공유 인증서가 만료됐어요. 갱신 안내를 확인한 뒤 ‘만료 인증서 갱신하고 공유’를 눌러주세요. 아직 인증서와 등록 기기는 변경하지 않았어요.");
-                    return;
-                }
-                catch {
-                    FailShareStart("인증서 전환을 완료하지 못해 공유를 시작하지 않았어요. 등록 초기화가 진행됐을 수 있으므로, 전환 후 새 번호로 다시 등록해주세요.");
-                    return;
-                }
+            string guidance;
+            if (!ShareLifecycle.PrepareCertificateBeforeShare(
+                ref certificateRenewalRequired, ref certificateCompatibilityRequired, legacyMode.Checked,
+                RunCertificate.RenewExpiredPersistent, RunCertificate.ConvertPersistentForCompatibility, out guidance))
+            {
+                FailShareStart(guidance);
+                return;
             }
             StartShare(true);
         }

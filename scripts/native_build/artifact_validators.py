@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Pure filesystem, codec, timer, compiler, and PNG artifact validators for native builds."""
 from pathlib import Path
+import json
 import os
 import stat
 import struct
@@ -58,6 +59,65 @@ def validate_output_tree(path, stat_fn=None):
             validate_output_tree(child, stat_fn=stat_call)
     elif not ordinary_output(info):
         raise ValueError("Non-regular or shared native output is unsupported: " + str(path))
+
+
+EVIDENCE_SEAL_FILES = (
+    "NATIVE-BUILD.json", "SHA256SUMS", "NATIVE-INPUTS.json", "native-ui-visual-checks.json",
+    "native-cpp-checks.json", "native-host-checks.json", "native-installer-metadata.json",
+    "native-pairing-crypto-checks.json", "native-pairing-managed-checks.json",
+    "synthetic-codec.json", "synthetic-codec-4k.json", "synthetic-4k60.json", "synthetic-reconfigure.json",
+    "native-wait-checks.json", "native-audio-conversion-checks.json",
+)
+
+
+def prepare_output_workspace(output, root, stat_fn=None):
+    stat_call = stat_fn or output_stat
+    resolved_output = Path(os.path.abspath(output))
+    if resolved_output == root or not resolved_output.is_relative_to(root / "build"):
+        raise ValueError("Native outputs must be in this checkout's build directory")
+    directory = root
+    for part in resolved_output.relative_to(root).parts:
+        directory = directory / part
+        info = stat_call(directory)
+        if info is not None and (linked_output(info) or not stat.S_ISDIR(info.st_mode)):
+            raise ValueError("Linked, reparse or non-directory native build output is unsupported")
+    marker = resolved_output / ".native-build-owned.json"
+    marker_info = stat_call(marker)
+    if marker_info is not None and not ordinary_output(marker_info):
+        raise ValueError("Native build ownership marker must be an ordinary unshared file")
+    if resolved_output.exists() and any(resolved_output.iterdir()) and marker_info is None:
+        raise ValueError("Refusing an existing output directory without our ownership marker")
+    resolved_output.mkdir(parents=True, exist_ok=True)
+    if marker_info is not None:
+        if json.loads(marker.read_text()) != {"owner": "KnotNativeBuild", "schema": 1}:
+            raise ValueError("Native build ownership marker differs")
+    else:
+        marker.write_text(json.dumps({"owner": "KnotNativeBuild", "schema": 1}) + "\n")
+    unsafe_seals = []
+    for name in EVIDENCE_SEAL_FILES:
+        path = resolved_output / name
+        info = stat_call(path)
+        if info is not None and stat.S_ISDIR(info.st_mode) and not linked_output(info):
+            unsafe_seals.append(path)
+        else:
+            remove_output_entry(path, stat_fn=stat_call)
+    if unsafe_seals:
+        raise ValueError("Non-file native completion record is unsupported: " + str(unsafe_seals[0]))
+    owned_directories = [resolved_output / name for name in ["evidence", "visuals"]]
+    for directory in owned_directories:
+        info = stat_call(directory)
+        if info is not None and (linked_output(info) or not stat.S_ISDIR(info.st_mode)):
+            raise ValueError("Linked or non-directory native evidence output is unsupported")
+    for directory in owned_directories:
+        remove_output_entry(directory, stat_fn=stat_call)
+    for name in ["swift", "dmg-input"]:
+        directory = resolved_output / name
+        info = stat_call(directory)
+        if info is not None and (linked_output(info) or not stat.S_ISDIR(info.st_mode)):
+            raise ValueError("Linked or non-directory native scratch output is unsupported")
+        remove_output_entry(directory, stat_fn=stat_call)
+    validate_output_tree(resolved_output, stat_fn=stat_call)
+    return resolved_output
 
 
 def validate_wait_measurement(record):

@@ -32,6 +32,7 @@ from native_build.artifact_validators import (
     ordinary_output,
     output_stat,
     png_dimensions,
+    prepare_output_workspace,
     remove_output_entry as _remove_output_entry,
     validate_codec_fixture,
     validate_four_k_fixture,
@@ -39,6 +40,14 @@ from native_build.artifact_validators import (
     validate_reconfiguration_fixture,
     validate_wait_measurement,
 )
+from native_build.check_validators import (
+    validate_host_checks,
+    validate_installer_metadata,
+    validate_managed_crypto_checks,
+    validate_pairing_crypto_checks,
+    validate_pairing_provenance,
+)
+from native_build.visual_validators import validate_visual_checks_report
 
 
 def remove_output_entry(path):
@@ -68,65 +77,9 @@ class Builder:
     def __init__(self, platform, output, media_only=False):
         self.platform = platform
         self.media_only = media_only
-        # This is a single-writer, owned build workspace. Check pre-existing
-        # entries before any compiler/copy writes; this is not a defense against
-        # concurrent hostile filesystem replacement during a build.
-        self.output = Path(os.path.abspath(output))
-        if self.output == ROOT or not self.output.is_relative_to(ROOT / "build"):
-            raise ValueError("Native outputs must be in this checkout's build directory")
-        directory = ROOT
-        for part in self.output.relative_to(ROOT).parts:
-            directory = directory / part
-            info = output_stat(directory)
-            if info is not None and (linked_output(info) or not stat.S_ISDIR(info.st_mode)):
-                raise ValueError("Linked, reparse or non-directory native build output is unsupported")
-        marker = self.output / ".native-build-owned.json"
-        marker_info = output_stat(marker)
-        if marker_info is not None and not ordinary_output(marker_info):
-            raise ValueError("Native build ownership marker must be an ordinary unshared file")
-        if self.output.exists() and any(self.output.iterdir()) and marker_info is None:
-            raise ValueError("Refusing an existing output directory without our ownership marker")
-        self.output.mkdir(parents=True, exist_ok=True)
-        if marker_info is not None:
-            if json.loads(marker.read_text()) != {"owner": "KnotNativeBuild", "schema": 1}:
-                raise ValueError("Native build ownership marker differs")
-        else:
-            marker.write_text(json.dumps({"owner": "KnotNativeBuild", "schema": 1}) + "\n")
-        # Start a fresh evidence epoch, including substep reports. A failed
-        # rebuild must not pair new inputs with a previous run's passed JSON.
-        unsafe_seals = []
-        for name in ["NATIVE-BUILD.json", "SHA256SUMS", "NATIVE-INPUTS.json", "native-ui-visual-checks.json",
-                     "native-cpp-checks.json", "native-host-checks.json", "native-installer-metadata.json",
-                     "native-pairing-crypto-checks.json", "native-pairing-managed-checks.json",
-                     "synthetic-codec.json", "synthetic-codec-4k.json", "synthetic-4k60.json", "synthetic-reconfigure.json",
-                     "native-wait-checks.json", "native-audio-conversion-checks.json"]:
-            path = self.output / name
-            info = output_stat(path)
-            if info is not None and stat.S_ISDIR(info.st_mode) and not linked_output(info):
-                unsafe_seals.append(path)
-            else:
-                remove_output_entry(path)
-        if unsafe_seals:
-            raise ValueError("Non-file native completion record is unsupported: " + str(unsafe_seals[0]))
-        # These directories contain owned per-step success records too. Refuse
-        # links/files rather than following them or deleting an external target.
-        owned_directories = [self.output / name for name in ["evidence", "visuals"]]
-        for directory in owned_directories:
-            info = output_stat(directory)
-            if info is not None and (linked_output(info) or not stat.S_ISDIR(info.st_mode)):
-                raise ValueError("Linked or non-directory native evidence output is unsupported")
-        for directory in owned_directories:
-            remove_output_entry(directory)
-        # SwiftPM and DMG staging legitimately create internal and Applications
-        # links. Discard these owned scratch trees without following any links;
-        # all retained destinations must be ordinary entries before reuse.
-        for name in ["swift", "dmg-input"]:
-            directory = self.output / name
-            info = output_stat(directory)
-            if info is not None and (linked_output(info) or not stat.S_ISDIR(info.st_mode)):
-                raise ValueError("Linked or non-directory native scratch output is unsupported")
-            remove_output_entry(directory)
-        validate_output_tree(self.output)
+        # Single-writer owned build workspace; check pre-existing entries before
+        # any compiler/copy writes and start a fresh evidence epoch.
+        self.output = prepare_output_workspace(output, ROOT, stat_fn=output_stat)
         self.evidence = self.output / "evidence"
         self.evidence.mkdir()
         self.commands = []
@@ -175,105 +128,7 @@ class Builder:
         return path
 
     def record_visual_checks(self, directory, source_inputs):
-        report_path = directory / "visual-checks.json"
-        if not report_path.is_file() or report_path.is_symlink() or report_path.stat().st_size > 2 * 1024 * 1024:
-            raise ValueError("Fresh UI renderer report is missing or unsafe")
-        raw = report_path.read_bytes()
-        report = json.loads(raw.decode("utf-8-sig"))
-        false_flags = ["productionEntryInvoked", "networkInvoked", "clipboardInvoked",
-                       "certificateCreationInvoked", "captureInvoked", "actualInputInvoked",
-                       "screenCaptureInvoked", "existingUserUIRead"]
-        if (report.get("schema") != 1 or report.get("status") != "passed" or
-                report.get("freshSyntheticOnly") is not True or
-                any(report.get(flag) is not False for flag in false_flags) or
-                type(report.get("syntheticWindowsShown")) is not bool or
-                (self.platform == "macos" and report.get("syntheticWindowsShown") is not False) or
-                report.get("visualAcceptance") != "manual-review-required" or
-                not isinstance(report.get("renderMethod"), str) or not report["renderMethod"].strip()):
-            raise ValueError("UI checks must identify fresh synthetic rendering without production effects")
-        if self.platform == "windows":
-            monitor = report.get("monitorIllustrationChecks")
-            measurements = {"boundsCases": 6, "rasterCases": 36, "minimumDpi": 96, "maximumDpi": 288}
-            if (not isinstance(monitor, dict) or monitor.get("status") != "PASS" or
-                    any(type(monitor.get(key)) is not int or monitor[key] != value
-                        for key, value in measurements.items()) or
-                    any(monitor.get(key) is not True for key in
-                        ["centered", "paneAspectPreserved", "panesContained",
-                         "sameBoundsDpiPixelIdentity", "degenerateBoundsSkipped"]) or
-                    not isinstance(monitor.get("scope"), str) or not monitor["scope"].strip()):
-                raise ValueError("Windows monitor illustration needs fresh measured geometry and DPI raster checks")
-            buttons = report.get("buttonSurfaceChecks")
-            if (not isinstance(buttons, dict) or buttons.get("status") != "PASS" or
-                    any(type(buttons.get(key)) is not int or buttons[key] != value for key, value in
-                        {"rasterCases": 600, "repaintCases": 20, "partialClipCases": 20,
-                         "minimumDpi": 96, "maximumDpi": 288, "buttonKinds": 4}.items()) or
-                    any(buttons.get(key) is not True for key in
-                        ["opaqueCorners", "parentBackdrop", "transparentAncestors", "partialClipPreserved",
-                         "actualGraphicsDpi", "allPixelsInitialized", "freshSyntheticOnly"]) or
-                    type(buttons.get("inheritedOpaqueObserved")) is not bool or
-                    any(buttons.get(key) is not False for key in
-                        ["productionEntryInvoked", "actualInputInvoked", "screenCaptureInvoked"])):
-                raise ValueError("Windows buttons need complete-surface, parent-background and clipped-repaint pixel checks")
-        rows = report.get("images")
-        if self.platform == "macos" and (type(report.get("fileAdaptersInvoked")) is not int or report["fileAdaptersInvoked"] != 0):
-            raise ValueError("Mac UI checks must measure zero file adapter invocations")
-        if self.platform == "macos" and (report.get("audioDeviceInvoked") is not False or
-                report.get("audioEngineInvoked") is not False or type(report.get("audioAdaptersInvoked")) is not int or
-                report["audioAdaptersInvoked"] != 0):
-            raise ValueError("Mac audio UI fixtures must never invoke audio devices or output engines")
-        if not isinstance(rows, list) or not 7 <= len(rows) <= 96:
-            raise ValueError("UI fixture state coverage is missing or excessive")
-        names = set()
-        for row in rows:
-            name = row.get("name") if isinstance(row, dict) else None
-            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.png", name):
-                raise ValueError("Unsafe UI fixture image name")
-            if name.casefold() in names:
-                raise ValueError("Duplicate UI fixture image name")
-            names.add(name.casefold())
-            if row.get("appBuildVersion") != VERSION:
-                raise ValueError("UI fixture must show the exact source build")
-            if self.platform == "windows" and row.get("buildVersionVisible") is not True:
-                raise ValueError("Windows UI must keep its full build version visible")
-            if self.platform == "macos" and "storage-" in name and row.get("storageWarningVisible") is not True:
-                raise ValueError("Mac storage fixture must retain its recovery warning")
-            if self.platform == "macos" and name.startswith(("mac-video-", "mac-fullscreen-video-")):
-                if row.get("videoControlVisible") is not True or row.get("videoControlSyntheticOnly") is not True:
-                    raise ValueError("Video control UI state must use the inert negotiated model")
-                expected_paused = "paused" in name
-                expected_applying = "applying" in name
-                if row.get("videoControlPaused") is not expected_paused or row.get("videoControlApplying") is not expected_applying:
-                    raise ValueError("Video pause/applying UI differs from authored state")
-            image = directory / name
-            if not image.is_file() or image.is_symlink() or image.stat().st_size > 32 * 1024 * 1024:
-                raise ValueError("UI fixture image is missing or unsafe")
-            data = image.read_bytes()
-            width, height = png_dimensions(data)
-            if (row.get("sha256") != hashlib.sha256(data).hexdigest() or row.get("bytes") != len(data) or
-                    row.get("width") != width or row.get("height") != height):
-                raise ValueError("UI fixture image bytes differ from the renderer report")
-        required = ({"mac-" + name + ".png" for name in
-                     ["idle", "reviewed", "approval", "streaming", "input-paused", "failed", "help", "compact", "dark", "fullscreen-text-rejected",
-                      "searching", "empty", "nearby", "number", "number-working", "number-error",
-                      "nearby-compact", "number-compact", "number-dark", "help-compact",
-                      "files", "files-compact", "files-fullscreen", "files-working", "files-error", "files-empty",
-                      "saved-devices", "saved-devices-compact", "number-remembered", "work-tools", "files-complete", "files-retry", "certificate-policy", "certificate-pin-mismatch",
-                      "audio-on", "audio-muted", "audio-unavailable", "audio-on-compact", "audio-muted-compact", "audio-unavailable-compact",
-                      "audio-connecting", "audio-connecting-compact", "fullscreen-audio-connecting-controls",
-                      "wake-reconnect", "wake-reconnect-compact",
-                      "sleep-recovery-compact", "storage-error", "storage-error-compact", "storage-streaming",
-                      "storage-streaming-compact", "fullscreen-storage-error", "fullscreen-storage-error-controls",
-                      "fullscreen-audio-on-controls", "fullscreen-audio-muted-controls", "fullscreen-audio-unavailable-controls",
-                      "video-settings", "video-settings-compact", "video-settings-dark", "video-streaming", "video-paused-auto",
-                      "video-paused-manual-compact", "fullscreen-video-applying", "fullscreen-video-paused", "video-rollback-settings", "video-unsupported-settings"]}
-                    if self.platform == "macos" else
-                    {"windows-" + name + ".png" for name in
-                     ["idle", "invitation", "request", "preparing", "sharing", "failure", "help",
-                      "short-idle", "short-code", "short-code-compact", "short-help-compact",
-                      "short-idle-scale150", "short-idle-scale200", "files-sharing", "files-sharing-compact", "files-unavailable", "certificate-migration", "certificate-migration-compact",
-                      "audio-ready", "audio-ready-compact", "audio-sharing", "audio-sharing-scale200"]})
-        if not required.issubset(names):
-            raise ValueError("UI fixture omitted a required task state")
+        raw, report = validate_visual_checks_report(self.platform, VERSION, directory)
         bound_sources = {self.input(path).relative_to(ROOT).as_posix(): digest(path) for path in source_inputs}
         record = {"schema": 1, "status": "passed", "platform": self.platform,
                   "head": self.head, "invocationLabel": "native-ui-visual-checks",
@@ -289,16 +144,7 @@ class Builder:
         source = ROOT / "native-engine/pairing"
         provenance_path = self.input(source / "PROVENANCE.json")
         provenance = json.loads(provenance_path.read_text())
-        if (provenance.get("commit") != "ed9209cff8b5a2fbc6c10050f29b3355048bda85" or
-                provenance.get("tree") != "81d696d1f8cbc5a4b635bac55105a6f97b7a538c" or
-                provenance.get("archive", {}).get("sha256") !=
-                "4e3d008e36c65c7cfdde0909879e1b113cae8a8cbd6f445c22209a37c239fc16"):
-            raise ValueError("Native pairing crypto provenance differs from the pinned source")
-        vendor_prefix = "native-engine/pairing/vendor/boringssl/"
-        vendored = {key[len(vendor_prefix):]: value for key, value in self.sources.items()
-                    if key.startswith(vendor_prefix)}
-        if not vendored or vendored != provenance.get("files"):
-            raise ValueError("Native pairing vendor bytes differ from their complete pinned manifest")
+        vendored = validate_pairing_provenance(provenance, self.sources)
         cmake_name = os.environ.get("KNOT_NATIVE_CMAKE") or shutil.which("cmake")
         if not cmake_name or not Path(cmake_name).is_file():
             raise ValueError("CMake3.22+ is required; set KNOT_NATIVE_CMAKE to its trusted executable")
@@ -343,16 +189,9 @@ class Builder:
         extension = ".exe" if self.platform == "windows" else ""
         checked = json.loads(self.run("native-pairing-crypto-checks",
                             [build / "bin" / ("KnotPairingCryptoChecks" + extension)], timeout=120).decode("utf-8-sig"))
-        if (checked.get("status") != "passed" or checked.get("freshSyntheticOnly") is not True or
-                any(checked.get(key) is not False for key in ["networkInvoked", "captureInvoked", "actualInputInvoked"]) or
-                checked.get("abiVersion") != 2 or type(checked.get("checks")) is not int or checked["checks"] < 85 or
-                any(checked.get(key) is not True for key in
-                    ["hkdfKnownAnswer", "aesGcmKnownAnswer", "mutualConfirmation", "replayRejected"])):
-            raise ValueError("Native pairing crypto checks did not prove the required synthetic contract")
         upstream = self.run("native-pairing-upstream-spake-checks",
                             [build / "bin" / ("KnotPairingUpstreamSpakeChecks" + extension)], timeout=120)
-        if not re.search(rb"\[\s*PASSED\s*\]\s+6 tests?\.", upstream):
-            raise ValueError("Pinned upstream SPAKE2 checks did not complete all six tests")
+        validate_pairing_crypto_checks(checked, upstream)
         if self.platform == "windows":
             libraries = [self.output / "KnotNativePairing.dll"]
             shutil.copy2(build / "bin/KnotNativePairing.dll", libraries[0])
@@ -598,11 +437,7 @@ class Builder:
             "Knot.NativePreview.NativePairingBridgeChecks", "exe")
         managed_result = json.loads(self.run("native-pairing-managed-checks", [managed_crypto],
                                              timeout=120).decode("utf-8-sig"))
-        if (managed_result.get("status") != "passed" or managed_result.get("checks") != 7 or
-                managed_result.get("freshSyntheticOnly") is not True or
-                any(managed_result.get(key) is not False for key in
-                    ["networkInvoked", "captureInvoked", "actualInputInvoked"])):
-            raise ValueError("Native pairing managed bridge did not pass its actual synthetic ABI checks")
+        validate_managed_crypto_checks(managed_result)
         managed_record = self.output / "native-pairing-managed-checks.json"
         managed_record.write_text(json.dumps(managed_result, indent=2) + "\n")
         checks = self.csharp("KnotNativeChecks", sources + sorted((ROOT / "native-engine/windows/tests").glob("*.cs")),
@@ -622,17 +457,7 @@ class Builder:
                           "--export-persistent-certificate", persistent_certificate],
                           timeout=300).decode("utf-8-sig").strip()
         parsed = json.loads(result)
-        if (parsed.get("status") != "passed" or parsed.get("freshSyntheticOnly") is not True or
-                parsed.get("actualCapture") is not False or parsed.get("actualSendInput") is not False or
-                parsed.get("actualAudioCapture") is not False or parsed.get("actualAudioPlayback") is not False):
-            raise ValueError("Native host checks must prove their fresh/inert capture and input scope")
-        for key, minimum in [("actualFreshExplorerInputFixtures", 1), ("actualFreshExplorerOleFixtures", 1),
-                             ("actualFreshTreeFixtures", 9), ("actualFreshTreeTlsFixtures", 28), ("actualPersistentCertificateFixtures", 3),
-                             ("actualCrossProcessCertificateLeaseFixtures", 1), ("actualFreshAudioFixtures", 13),
-                             ("actualFreshAudioTlsFixtures", 30), ("actualSyntheticAudioCaptureFixtures", 6),
-                             ("actualFreshAudioHostFixtures", 3), ("actualFreshVideoControlTlsFixtures", 8)]:
-            if type(parsed.get(key)) is not int or parsed[key] < minimum:
-                raise ValueError("Native host folder/Explorer checks incomplete: " + key)
+        validate_host_checks(parsed)
         (self.output / "native-host-checks.json").write_text(json.dumps(parsed, indent=2) + "\n")
         if public_pin.read_text().strip() != digest(public_certificate):
             raise ValueError("Fresh Windows certificate pin differs from exported public DER")
@@ -663,12 +488,7 @@ class Builder:
         inspected = json.loads(self.run("native-installer-metadata", ["powershell.exe", "-NoProfile", "-NonInteractive",
             "-File", self.input(ROOT / "scripts/verify_native_installer.ps1"), "-Installer", setup,
             "-ExpectedVersion", VERSION, "-ExpectedNumericVersion", NUMERIC_VERSION], timeout=60).decode("utf-8-sig"))
-        expected_parts = [int(part) for part in NUMERIC_VERSION.split(".")]
-        if (inspected.get("status") != "passed" or inspected.get("productName") != "Knot Native Preview" or
-                inspected.get("productVersion") != VERSION or inspected.get("fileVersion") != NUMERIC_VERSION or
-                inspected.get("fileParts") != expected_parts or inspected.get("productParts") != expected_parts or
-                inspected.get("inspectionOnly") is not True or inspected.get("installerExecuted") is not False):
-            raise ValueError("Native installer version metadata differs from the checked preview version")
+        validate_installer_metadata(inspected, VERSION, NUMERIC_VERSION)
         installer_metadata.write_text(json.dumps(inspected, indent=2) + "\n")
         return [executable, self.output / "KnotNativeMedia.dll", setup, fixture, fixture_record, fixture_4k, fixture_record_4k,
                 fixture_4k60, fixture_record_4k60, fixture_reconfigure, fixture_record_reconfigure,
