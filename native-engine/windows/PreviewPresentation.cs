@@ -30,15 +30,13 @@ namespace Knot.NativePreview
         internal const string CertificateRenewalDisclosure = "아래 버튼을 누르면 이전 Mac 등록을 모두 해제하고 새 인증서를 만들어요.\r\nMac에서도 이전 PC를 지운 뒤 새 8자리 번호로 다시 등록해주세요.";
         internal static string Privacy(bool enrollment, bool files)
         {
-            string scope = files ? "화면·입력, 표시한 공유 폴더와 직접 끈 탐색기 항목을 허용해요." : "화면과 입력을 허용해요.";
-            return enrollment ? scope + " 번호를 아는 Mac과 등록된 Mac이 접속할 수 있어요. Mac에서 ‘내 PC로 등록’을 선택하면 이후 번호 없이 접속해요. 연결 안내에서 등록을 해제할 수 있어요." :
-                scope + " 이 연결은 Windows에서 직접 허용해야 해요. 중지하면 이번 연결 권한을 종료해요.";
+            return enrollment ? "‘내 PC로 등록’한 Mac은 다음부터 번호 없이 연결돼요." : "허용한 Mac만 이번 세션 동안 연결할 수 있어요.";
         }
-        internal const string ShareTitle = "이 Windows의 화면을 Mac으로 공유";
-        internal const string Onboarding = "1  이 Windows에서 ‘화면 공유 시작’\r\n2  Mac에서 ‘주변 PC 찾기’ → 이 PC 선택\r\n3  선택한 PC의 8자리 번호를 Mac에 입력";
-        internal const string NumberTitle = "Mac에서 이 PC를 먼저 선택하세요";
-        internal const string NumberInstruction = "‘주변 PC 찾기’에서 아래 PC를 선택한 다음,\r\n다음 화면에 이 8자리 번호를 입력하세요.";
-        internal const string NumberLifetime = "공유 시작 후 2분 · 1회용. 번호를 아는 Mac 한 대에 이번 공유 권한을 허용해요.";
+        internal const string ShareTitle = "Windows 화면 공유";
+        internal const string Onboarding = "공유를 시작하면 Mac에서 입력할 8자리 번호가 나와요.";
+        internal const string NumberTitle = "8자리 번호를 Mac에 입력하세요";
+        internal const string NumberInstruction = "Mac에서 이 PC를 선택한 뒤 아래 번호를 입력하세요.";
+        internal const string NumberLifetime = "2분 · 1회용 · Mac 1대 연결";
         internal static string DiscoveryName(string value)
         {
             // Pass this exact validated value to HostServer as well as the UI.

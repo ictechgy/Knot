@@ -114,8 +114,8 @@ struct NativeSavedDevicesCard: View {
                         Menu {
                             Text(verbatim: primary.address); Divider()
                             Button("등록 해제", role: .destructive) { deviceToForget = primary }
-                        } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24) }
-                        .menuStyle(.borderlessButton).fixedSize().padding(.horizontal, 5).frame(height: 38)
+                        } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).frame(width: 34, height: 38) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .background(NativeStyle.subSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .accessibilityLabel("\(primary.name) 더 보기")
                         Button("연결") { onConnect(primary.id) }.buttonStyle(NativePrimaryButtonStyle())
@@ -138,8 +138,8 @@ struct NativeSavedDevicesCard: View {
                                 Menu {
                                     Button("대표로 보기") { featuredID = device.id }; Divider()
                                     Button("등록 해제", role: .destructive) { deviceToForget = device }
-                                } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
-                                .menuStyle(.borderlessButton).fixedSize()
+                                } label: { Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).frame(width: 26, height: 26) }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                             }.padding(.top, 2)
                         }
                         Spacer(minLength: 0)

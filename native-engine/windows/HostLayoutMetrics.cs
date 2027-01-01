@@ -32,7 +32,7 @@ namespace Knot.NativePreview
             ShowStateDescription = !compact || idle || phase == HostViewPhase.Invitation;
             ShowRequestWarning = phase == HostViewPhase.Request && !compact;
             ShowNetworkCard = !compact || !runPresent;
-            ShowPrivacy = !compact || idle;
+            ShowPrivacy = false;
 
             StateTitleFontSize = compact ? 13.5f : 16f;
             RequestNameFontSize = compact ? 9.5f : 13f;

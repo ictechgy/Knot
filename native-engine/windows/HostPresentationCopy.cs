@@ -68,20 +68,20 @@ namespace Knot.NativePreview
             string privacy = PreviewCopy.Privacy(view.EnrollmentMode, allowFiles);
             if (allowAudio) privacy += " Windows 재생 소리도 포함해요. 마이크는 공유하지 않아요.";
             string badge = "●  " + PreviewCopy.Phase(view.Phase);
-            string step = view.Phase == HostViewPhase.Failed ? "공유 준비 확인" : idle ? "01  화면 공유" : view.Phase == HostViewPhase.Invitation ? "02  Mac에 코드 보내기" : "03  연결 확인";
-            string title = view.Phase == HostViewPhase.Failed ? "공유 준비를 확인해주세요" : view.Phase == HostViewPhase.Stopped ? "새 코드로 다시 연결하세요" : idle ? "Mac에서 이 화면을 사용하세요" : view.Phase == HostViewPhase.Invitation ? "연결 코드를 Mac에 보내세요" : view.Phase == HostViewPhase.Request ? "이 Mac의 연결을 허용할까요?" : view.Phase == HostViewPhase.Sharing ? "Windows 화면을 전송하고 있어요" : view.Phase == HostViewPhase.Stopping ? "화면 공유를 마치고 있어요" : "Windows 화면을 준비하고 있어요";
-            string description = view.Phase == HostViewPhase.Failed ? view.Status : view.Phase == HostViewPhase.Stopped ? "이전 연결의 권한은 끝났어요.\r\n공유를 시작하면 새 연결 코드가 만들어져요." : idle ? "공유를 시작하면 연결 코드가 만들어져요.\r\nMac에서 코드를 확인한 뒤 이 PC에서 연결을 허용해주세요." : view.Phase == HostViewPhase.Invitation ? "Mac의 Knot Native Preview에 붙여 넣으세요.\r\n연결 코드는 2분 동안 한 번만 사용할 수 있어요." : view.Phase == HostViewPhase.Request ? "직접 연결을 요청한 Mac인지 이름과 주소를 확인해주세요." : view.Phase == HostViewPhase.Sharing ? "이 PC의 화면과 입력이 공유 중이에요.\r\n등록한 Mac은 저장한 PC로 다시 연결할 수 있어요." : view.Phase == HostViewPhase.Stopping ? "이번 연결의 권한을 종료하고 있어요. 정리가 끝나면 새 코드를 만들 수 있어요." : "연결은 허용됐어요. 인코더와 전송 준비가 끝날 때까지 잠시 기다려주세요.";
+            string step = view.Phase == HostViewPhase.Failed ? "확인 필요" : idle ? "화면 공유" : view.Phase == HostViewPhase.Invitation ? "연결 코드" : "연결 확인";
+            string title = view.Phase == HostViewPhase.Failed ? "공유 준비를 확인해주세요" : view.Phase == HostViewPhase.Stopped ? "새 코드로 다시 연결하세요" : idle ? "Windows 화면 공유" : view.Phase == HostViewPhase.Invitation ? "연결 코드를 Mac에 보내세요" : view.Phase == HostViewPhase.Request ? "이 Mac의 연결을 허용할까요?" : view.Phase == HostViewPhase.Sharing ? "화면을 전송하고 있어요" : view.Phase == HostViewPhase.Stopping ? "공유를 마치고 있어요" : "화면을 준비하고 있어요";
+            string description = view.Phase == HostViewPhase.Failed ? view.Status : view.Phase == HostViewPhase.Stopped ? "이전 연결이 끝났어요. 다시 시작하면 새 번호가 만들어져요." : idle ? "공유를 시작하면 연결 코드가 만들어져요." : view.Phase == HostViewPhase.Invitation ? "Mac에 붙여 넣으세요. 2분 동안 한 번만 사용할 수 있어요." : view.Phase == HostViewPhase.Request ? "요청한 Mac의 이름과 주소를 확인하세요." : view.Phase == HostViewPhase.Sharing ? "이 PC의 화면과 입력을 Mac과 공유하고 있어요." : view.Phase == HostViewPhase.Stopping ? "이번 연결을 종료하고 있어요." : "화면과 인코더를 준비하고 있어요.";
             if (view.EnrollmentMode)
             {
                 if (idle)
                 {
-                    step = "1 / 3  Windows에서 공유 시작";
+                    step = "화면 공유";
                     title = view.Phase == HostViewPhase.Failed ? "공유 준비를 확인해주세요" : view.Phase == HostViewPhase.Stopped ? "새 번호로 다시 연결하세요" : PreviewCopy.ShareTitle;
                     if (view.Phase != HostViewPhase.Failed) description = PreviewCopy.Onboarding;
                 }
                 else if (view.Phase == HostViewPhase.Invitation)
                 {
-                    step = "2 → 3 / 3  Mac에서 PC 선택 → 번호 입력";
+                    step = "8자리 번호";
                     title = PreviewCopy.NumberTitle;
                     description = PreviewCopy.NumberInstruction;
                 }
@@ -100,13 +100,11 @@ namespace Knot.NativePreview
             string code = numberReady && rawEnrollmentCode != null ? rawEnrollmentCode : "";
             string formattedCode = code.Length == 8 ? code.Substring(0, 4) + " " + code.Substring(4) : "";
             string accessibleCode = code.Length == 8 ? "연결번호 " + string.Join(" ", Array.ConvertAll<char, string>(code.ToCharArray(), delegate(char c) { return c.ToString(); })) : "8자리 일회용 연결번호";
-            string shareScopeText = allowFiles ? "화면·입력 + 공유 폴더 ‘" + fileRootName + "’ + 직접 끌어온 탐색기 항목" : "허용 범위: 화면과 입력 · 파일 공유 꺼짐";
-            if (allowAudio) shareScopeText += " · Windows 재생 소리 (마이크 제외)";
-            string folderValue = allowFiles ? fileRootPath : "파일 공유 꺼짐 · 화면과 입력만 허용해요";
+            string shareScopeText = allowFiles ? "공유 범위 · 화면·입력 · ‘" + fileRootName + "’" : "공유 범위 · 화면·입력";
+            if (allowAudio) shareScopeText += " · 재생 소리 (마이크 제외)";
+            string folderValue = allowFiles ? fileRootPath : "파일 공유 꺼짐";
             string statusText = rawFileStatus ?? "";
-            string folderHint = statusText.Length != 0 ? statusText : view.Phase == HostViewPhase.Sharing ?
-                "Mac의 ‘파일’에서 파일·폴더를 주고받으세요. 탐색기에서 선택한 항목을 화면 밖 Finder로 직접 끌어올 수도 있어요." :
-                "Mac에서 보낸 파일·폴더는 여기에 복사돼요. 이 폴더 목록과 직접 끌어온 탐색기 항목만 Mac에 제공해요.";
+            string folderHint = statusText;
             return new HostPresentationCopy(idle, numberReady, privacy, badge, step, title, description, shareButtonText,
                 formattedCode, accessibleCode, shareScopeText, folderValue, folderHint);
         }

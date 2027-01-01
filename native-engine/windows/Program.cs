@@ -179,14 +179,14 @@ namespace Knot.NativePreview
             trustPanel = new PreviewTrustPanel(trustTitle, pin) { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, P(14)) };
             heroDetails.Controls.Add(trustPanel);
 
-            shareScope = MakeLabel("", 9, FontStyle.Bold);
-            shareScope.Margin = new Padding(0, 0, 0, P(12));
+            shareScope = MakeLabel("", 8.5f, FontStyle.Regular);
+            shareScope.Margin = new Padding(0, 0, 0, P(14));
             shareScope.AccessibleName = "이번 공유의 화면 입력, 공유 폴더와 직접 끌어온 탐색기 항목 범위";
             heroDetails.Controls.Add(shareScope);
 
             actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = Padding.Empty };
             actions.Controls.AddRange(new Control[] { share, copy, approve, decline });
-            allowAudio.Text = "Windows 재생 소리 포함 · 마이크 제외";
+            allowAudio.Text = "재생 소리 포함 (마이크 제외)";
             allowAudio.AutoSize = true; allowAudio.Checked = false;
             allowAudio.Margin = new Padding(P(8), P(7), 0, 0);
             allowAudio.AccessibleName = "이번 화면 공유에 Windows 재생 소리 포함, 마이크는 제외";
@@ -198,15 +198,15 @@ namespace Knot.NativePreview
 
             cardsGrid = Column(); cardsGrid.Dock = DockStyle.Top; body.Controls.Add(cardsGrid);
             filesCard = new PreviewCard(scale); filesCard.Dock = DockStyle.Top;
-            allowFiles.Text = "파일·폴더 송수신 허용"; allowFiles.Checked = true;
+            allowFiles.Text = "파일 공유"; allowFiles.Checked = true;
             allowFiles.AutoSize = true; allowFiles.Dock = DockStyle.Top; allowFiles.Margin = new Padding(0, 0, 0, P(8));
             allowFiles.AccessibleName = "공유 폴더 송수신과 직접 끌어온 탐색기 항목 내보내기 허용";
             SetOwnedFont(allowFiles, PreviewStyle.Type(10, FontStyle.Bold, scale)); filesCard.Content.Controls.Add(allowFiles);
             fileFolderValue = MakeLabel(fileRootPath, 9.5f, FontStyle.Regular);
             fileFolderValue.AccessibleName = "Mac과 파일을 주고받을 Windows 공유 폴더";
-            fileFolderValue.Margin = new Padding(0, 0, 0, P(8)); filesCard.Content.Controls.Add(fileFolderValue);
-            fileFolderHint = MakeLabel("Mac 파일·폴더는 여기에 복사돼요. 탐색기에서 직접 끌어온 항목도 Mac으로 보낼 수 있어요.", 9, FontStyle.Regular);
-            fileFolderHint.Margin = new Padding(0, 0, 0, P(10)); filesCard.Content.Controls.Add(fileFolderHint);
+            fileFolderValue.Margin = new Padding(0, 0, 0, P(10)); filesCard.Content.Controls.Add(fileFolderValue);
+            fileFolderHint = MakeLabel("", 9, FontStyle.Regular);
+            fileFolderHint.Margin = new Padding(0, 0, 0, P(10)); SetViewVisible(fileFolderHint, false); filesCard.Content.Controls.Add(fileFolderHint);
             FlowLayoutPanel fileActions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = Padding.Empty };
             fileActions.Controls.AddRange(new Control[] { chooseFileFolder, openFileFolder }); filesCard.Content.Controls.Add(fileActions);
 
@@ -220,8 +220,6 @@ namespace Knot.NativePreview
             SetOwnedFont(qualityProfiles, PreviewStyle.Type(10, FontStyle.Regular, scale));
             qualityProfiles.Items.AddRange(new object[] { MediaQualityProfile.Sharp4K, MediaQualityProfile.Smooth4K, MediaQualityProfile.Compatible1080 });
             qualityProfiles.SelectedIndex = 0; qualityCard.Content.Controls.Add(qualityProfiles);
-            Label qualityHint = MakeLabel("연결한 Mac에서 최대 4K · 60fps까지 바꿀 수 있어요.", 9, FontStyle.Regular);
-            qualityHint.Margin = new Padding(0, P(10), 0, 0); qualityCard.Content.Controls.Add(qualityHint);
 
             networkCard = new PreviewCard(scale); networkCard.Dock = DockStyle.Top; rightStack.Controls.Add(networkCard);
             TableLayoutPanel networkHeading = Column(); networkHeading.ColumnCount = 2; networkHeading.ColumnStyles.Clear();
@@ -586,7 +584,8 @@ namespace Knot.NativePreview
             openFileFolder.Visible = view.RunPresent && view.Phase == HostViewPhase.Sharing && allowFiles.Checked;
             openFileFolder.Enabled = fileStatus.Length == 0;
             fileFolderValue.Text = text.FileFolderValue; fileFolderHint.Text = text.FileFolderHint;
-            fileFolderHint.ForeColor = fileStatus.Length == 0 ? PreviewStyle.Muted : PreviewStyle.Warning;
+            SetViewVisible(fileFolderHint, text.FileFolderHint.Length != 0);
+            fileFolderHint.ForeColor = PreviewStyle.Warning;
             SetViewVisible(filesCard, text.Idle || view.Phase == HostViewPhase.Sharing);
             if (status.Text != view.Status) status.Text = view.Status;
             if (trayIcon != null) trayIcon.UpdateState(view.Phase, view.RunPresent, rawCode, allowFiles.Checked, allowAudio.Checked);
