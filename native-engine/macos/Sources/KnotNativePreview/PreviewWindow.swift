@@ -63,7 +63,7 @@ struct PreviewWindow: View {
             if model.active { session }
             else {
                 VStack(spacing: 0) {
-                    topBar
+                    stageTopBar
                     Divider()
                     ScrollView {
                         VStack(spacing: 18) {
@@ -76,8 +76,8 @@ struct PreviewWindow: View {
                                 connectionPage
                             }
                         }
-                        .frame(maxWidth: showingHelp ? 600 : 500)
-                        .padding(.horizontal, 28).padding(.vertical, 28)
+                        .frame(maxWidth: 900)
+                        .padding(.horizontal, 28).padding(.vertical, 24)
                         .frame(maxWidth: .infinity)
                     }
                 }.background(NativeStyle.canvas)
@@ -101,32 +101,53 @@ struct PreviewWindow: View {
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 12) {
-            NativeBrandMark(size: 26)
-            Text("Knot").font(.system(size: 16, weight: .bold)).foregroundStyle(NativeStyle.ink)
+    private var showingNewTab: Bool {
+        !showingHelp && (addingNewPC || model.savedDevices.isEmpty || enrollment.selected != nil || reviewedTarget != nil)
+    }
+
+    /// Option A translucent Liquid Glass topbar with floating pill navigation.
+    private var stageTopBar: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 9) {
+                NativeBrandMark(size: 26)
+                Text("Knot").font(.system(size: 15.5, weight: .bold)).foregroundStyle(NativeStyle.ink)
+            }
             Spacer()
-            Button(showingHelp ? "연결 화면" : "안내") { showingHelp.toggle() }
-                .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                navPill("내 PC", selected: !showingHelp && !showingNewTab) {
+                    showingHelp = false; addingNewPC = false; showingAlternatives = false
+                }
+                navPill("새 연결", selected: showingNewTab) {
+                    showingHelp = false; addingNewPC = true
+                }
+                navPill("안내", selected: showingHelp) { showingHelp = true }
+            }
+            .padding(3).background(NativeStyle.subSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(NativeStyle.border, lineWidth: 1) }
+            Spacer()
             Button { showingOptions.toggle() } label: {
-                Label("세부 정보", systemImage: "slider.horizontal.3").font(.system(size: 12.5, weight: .medium))
-            }.buttonStyle(NativeQuietButtonStyle()).disabled(enrollment.busy)
-        }
-        .padding(.horizontal, 24).padding(.vertical, 12)
-        .background(NativeStyle.surface)
+                Label("세부 설정", systemImage: "slider.horizontal.3")
+            }.buttonStyle(NativeQuietButtonStyle(compact: true)).disabled(enrollment.busy)
+        }.padding(.horizontal, 22).padding(.vertical, 11).background(.ultraThinMaterial)
+    }
+
+    private func navPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(selected ? NativeStyle.ink : Color.secondary)
+                .padding(.horizontal, 13).padding(.vertical, 5)
+                .background(selected ? NativeStyle.surface : Color.clear, in: Capsule())
+                .shadow(color: selected ? Color.black.opacity(0.08) : .clear, radius: 2, x: 0, y: 1).contentShape(Capsule())
+        }.buttonStyle(.plain)
     }
 
     private var connectionPage: some View {
         Group {
             savedDeviceStorageWarning
             if model.hasPendingReconnect {
-                NativeRecoveryCanvasView(
-                    localName: model.viewerLabel,
-                    remoteName: currentRemoteName,
-                    title: phaseTitle,
+                NativeRecoveryStageCard(
+                    remoteName: currentRemoteName, address: model.selectedTrustedDevice?.address, title: phaseTitle,
                     detail: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod),
-                    mood: .reconnecting,
-                    nextRetryAt: model.nextReconnectAt,
+                    isReconnecting: true, nextRetryAt: model.nextReconnectAt,
                     onRetry: model.isSystemSleeping ? nil : { model.retryNow() },
                     onCancel: { enrollment.cancel(); model.disconnect() }
                 )
@@ -136,44 +157,28 @@ struct PreviewWindow: View {
                         NativeFailurePanel(message: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod))
                     }
                     if let target = reviewedTarget {
-                        NativeTargetReviewCard(
-                            target: target,
-                            onClear: { model.invitation = nil },
-                            onConnect: { connectReviewedTarget(target) }
-                        )
+                        NativeTargetReviewCard(target: target, onClear: { model.invitation = nil }, onConnect: { connectReviewedTarget(target) })
                     } else if let candidate = enrollment.selected {
                         NativeEnrollmentNumberCard(
-                            enrollment: enrollment, candidate: candidate, rememberThisPC: $model.rememberThisPC,
-                            codeFocused: $codeFocused,
-                            onChangePC: { codeFocused = false; enrollment.changePC() },
-                            onConnect: connectNumber
+                            enrollment: enrollment, candidate: candidate, rememberThisPC: $model.rememberThisPC, codeFocused: $codeFocused,
+                            onChangePC: { codeFocused = false; enrollment.changePC() }, onConnect: connectNumber
                         )
                     } else if !model.savedDevices.isEmpty && !addingNewPC && !showingAlternatives {
                         NativeSavedDevicesCard(
-                            localName: model.viewerLabel,
-                            devices: model.savedDevices,
-                            onConnect: { id in
-                                guard !model.active, !model.isSystemSleeping else { return }
-                                enrollment.cancel(); model.connectSaved(id)
-                            },
-                            onForget: { model.forgetSaved($0) },
-                            onAddNew: { addingNewPC = true }
+                            devices: model.savedDevices, autoReconnect: model.autoReconnect,
+                            onConnect: { id in guard !model.active, !model.isSystemSleeping else { return }; enrollment.cancel(); model.connectSaved(id) },
+                            onForget: { model.forgetSaved($0) }, onAddNew: { addingNewPC = true }
                         )
                     } else {
                         NativeDiscoveryCard(
-                            localName: model.viewerLabel,
-                            enrollment: enrollment,
-                            discoveryTitle: discoveryTitle,
-                            showBackToSaved: !model.savedDevices.isEmpty,
+                            enrollment: enrollment, discoveryTitle: discoveryTitle, showBackToSaved: !model.savedDevices.isEmpty,
                             onBackToSaved: { addingNewPC = false; showingAlternatives = false },
                             onSelect: { candidate in
                                 guard !model.active, !model.isSystemSleeping else { return }
-                                model.prepareForNewTarget()
-                                secret = ""; model.invitation = nil; activeTarget = nil
+                                model.prepareForNewTarget(); secret = ""; model.invitation = nil; activeTarget = nil
                                 enrollment.select(candidate.id)
                             },
-                            onFind: { findPC() },
-                            onShowHelp: { showingHelp = true }
+                            onFind: { findPC() }, onShowHelp: { showingHelp = true }
                         )
                         alternateMethods
                     }
@@ -185,7 +190,7 @@ struct PreviewWindow: View {
 
     private var detailsDrawer: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("세부 정보").font(.system(size: 14, weight: .semibold))
+            Text("세부 설정").font(.system(size: 14, weight: .semibold))
             TextField("Windows에 표시할 Mac 이름", text: $model.viewerLabel).textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Windows에 표시할 Mac 이름")
             Toggle("끊기면 자동으로 다시 연결", isOn: $model.autoReconnect).font(.system(size: 13))
@@ -240,7 +245,7 @@ struct PreviewWindow: View {
                     TextField("PC 주소 (예: 192.168.0.10)", text: $enrollment.manualAddress)
                         .textFieldStyle(.roundedBorder).accessibilityLabel("Windows의 LAN 또는 Tailscale IPv4 주소")
                         .onSubmit { findPC(manual: true) }
-                    Button("주소로 찾기") { findPC(manual: true) }.buttonStyle(NativeQuietButtonStyle()).disabled(enrollment.busy)
+                    Button("주소로 찾기") { findPC(manual: true) }.buttonStyle(NativeQuietButtonStyle(compact: true)).disabled(enrollment.busy)
                 }
                 Divider()
                 DisclosureGroup(isExpanded: $showingLegacy) {
@@ -300,19 +305,16 @@ struct PreviewWindow: View {
                     }
                 }
                 .overlay {
-                    if model.phase != .streaming {
-                        ZStack {
-                            NativeStyle.canvas.opacity(0.96)
-                            NativeRecoveryCanvasView(
-                                localName: model.viewerLabel,
-                                remoteName: currentRemoteName,
-                                title: phaseTitle,
-                                detail: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod),
-                                mood: .connecting,
-                                nextRetryAt: nil
-                            )
-                        }.allowsHitTesting(false)
-                    }
+            if model.phase != .streaming {
+                ZStack {
+                    NativeStyle.canvas.opacity(0.96)
+                    NativeRecoveryStageCard(
+                        remoteName: currentRemoteName, address: model.selectedTrustedDevice?.address ?? activeTarget?.address,
+                        title: phaseTitle, detail: NativeCopy.status(model.status, reconnectMethod: model.reconnectMethod),
+                        isReconnecting: false, nextRetryAt: nil
+                    )
+                }.allowsHitTesting(false)
+            }
                 }
                 .overlay(alignment: .topTrailing) {
                     sessionStorageWarningControl.padding(.horizontal, 12)
@@ -395,8 +397,8 @@ struct PreviewWindow: View {
                 Label(immersive ? "전체 화면 나가기" : "전체 화면", systemImage: "arrow.up.left.and.arrow.down.right")
             }.labelStyle(.iconOnly).help(immersive ? "전체 화면 나가기" : "전체 화면")
                 .disabled(!immersive && model.phase != .streaming)
-            Button("연결 종료") { model.disconnect() }.buttonStyle(NativeQuietButtonStyle())
-        }.padding(.horizontal, 18).padding(.vertical, 10).background(NativeStyle.surface)
+            Button("연결 종료") { model.disconnect() }.buttonStyle(NativeQuietButtonStyle(compact: true))
+        }.padding(.horizontal, 18).padding(.vertical, 10).background(.ultraThinMaterial)
     }
 
     private var keyboardBar: some View {

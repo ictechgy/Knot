@@ -45,7 +45,7 @@ namespace Knot.NativePreview
         private readonly bool fixtureMode;
         private readonly string advertisedName;
         private readonly string buildVersion;
-        private Label sidebarBuildVersion, compactBuildVersion;
+        private Label topBuildVersion;
         private readonly Action<string> fixtureTrace;
         private readonly ComboBox addresses = new ComboBox();
         private readonly ComboBox qualityProfiles = new ComboBox();
@@ -58,14 +58,14 @@ namespace Knot.NativePreview
         private string fileRootName = "Knot Files";
         private readonly Label shareScope;
         private readonly Label enrollmentCode = new Label();
-        private readonly PreviewButton share, copy, stop, approve, decline, desktopNavigation, helpNavigation, networkDisclosure, compactDesktopNavigation, compactHelpNavigation;
+        private readonly PreviewButton share, copy, stop, approve, decline, desktopNavigation, helpNavigation, networkDisclosure;
         private readonly TextBox status = new TextBox(), pin = new TextBox();
-        private readonly Label headerTitle, headerSubtitle, badge, stateStep, stateTitle, stateDescription, hostIdentity, numberLifetime, requestName, requestAddress, requestWarning, networkValue, privacy, trustTitle;
+        private readonly Label badge, stateStep, stateTitle, stateDescription, hostIdentity, numberLifetime, requestName, requestAddress, requestWarning, networkValue, privacy, trustTitle;
         private readonly Panel scroll = new Panel();
-        private readonly TableLayoutPanel body, helpBody, networkSettings, shell, header;
-        private readonly FlowLayoutPanel actions, compactNavigation;
+        private readonly TableLayoutPanel body, helpBody, networkSettings, header, cardsGrid, rightStack;
+        private readonly FlowLayoutPanel actions;
         private readonly PreviewCard taskCard, networkCard, qualityCard, filesCard;
-        private readonly Panel main, rail, footer;
+        private readonly Panel main, footer;
         private readonly TableLayoutPanel requestPanel;
         private readonly PreviewTrustPanel trustPanel;
         private readonly MonitorIllustration illustration = new MonitorIllustration();
@@ -78,10 +78,10 @@ namespace Knot.NativePreview
         private HostPowerMonitor powerMonitor; private HostTrayIcon trayIcon;
         private readonly Timer lifecycleTimer = new Timer();
         private Icon ownedIcon;
-        private KnotBrandMark brandMark, compactBrandMark;
+        private KnotBrandMark brandMark;
         private HostViewSnapshot fixture;
         private string fixtureCode = "";
-        private bool closing, helpVisible, networkExpanded, settingWrapWidths, responsiveLayout, compactMode, densityApplied;
+        private bool closing, helpVisible, networkExpanded, settingWrapWidths, responsiveLayout, compactMode, densityApplied, twoColumnApplied, twoColumnMode;
 
         internal PreviewForm() : this(ShareLifecycle.PrivateAddresses(), false, null, 1f) { }
 
@@ -117,8 +117,13 @@ namespace Knot.NativePreview
             decline = ActionButton("거절", PreviewButtonKind.Secondary);
             desktopNavigation = ActionButton("이 PC 공유", PreviewButtonKind.Navigation);
             helpNavigation = ActionButton("연결 안내", PreviewButtonKind.Navigation);
-            compactDesktopNavigation = ActionButton("이 PC 공유", PreviewButtonKind.Navigation);
-            compactHelpNavigation = ActionButton("연결 안내", PreviewButtonKind.Navigation);
+            foreach (PreviewButton nav in new PreviewButton[] { desktopNavigation, helpNavigation })
+            {
+                SetOwnedFont(nav, PreviewStyle.Type(9.5f, FontStyle.Bold, scale));
+                nav.Padding = new Padding(P(12), P(6), P(12), P(6));
+                nav.MinimumSize = new Size(0, P(34));
+                nav.Margin = new Padding(0, 0, P(6), 0);
+            }
             networkDisclosure = ActionButton("연결 세부정보", PreviewButtonKind.Secondary);
             SetOwnedFont(networkDisclosure, PreviewStyle.Type(9, FontStyle.Regular, scale));
             networkDisclosure.MinimumSize = new Size(0, P(34));
@@ -130,54 +135,42 @@ namespace Knot.NativePreview
                 button.MinimumSize = new Size(0, P(32)); button.Padding = new Padding(P(10), P(6), P(10), P(6));
             }
 
-            shell = Column(); shell.Dock = DockStyle.Fill; shell.AutoSize = false;
-            shell.ColumnCount = 2; shell.ColumnStyles.Clear();
-            shell.RowCount = 1; shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, P(204)));
-            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            Controls.Add(shell);
-            rail = (Panel)BuildSidebar(); shell.Controls.Add(rail, 0, 0);
-
             main = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = PreviewStyle.Canvas };
-            shell.Controls.Add(main, 1, 0);
-            header = Column(); header.Dock = DockStyle.Top; header.Padding = new Padding(P(32), P(28), P(32), P(20));
-            compactNavigation = BuildCompactNavigation(); SetViewVisible(compactNavigation, false); header.Controls.Add(compactNavigation);
-            headerTitle = MakeLabel("Windows 화면 공유", 24, FontStyle.Bold); headerTitle.Margin = new Padding(0, 0, 0, P(8));
-            header.Controls.Add(headerTitle);
-            headerSubtitle = MakeLabel("Mac에서 이 Windows 화면과 입력을 바로 사용하세요.", 10.5f, FontStyle.Regular); header.Controls.Add(headerSubtitle);
-            badge = MakeLabel("공유 전", 9, FontStyle.Bold); badge.ForeColor = PreviewStyle.Muted;
-            badge.Margin = new Padding(0, P(12), 0, 0); header.Controls.Add(badge);
+            Controls.Add(main);
+            badge = new Label { Text = "공유 전", AutoSize = true, UseMnemonic = false, ForeColor = PreviewStyle.Muted, BackColor = PreviewStyle.Surface, Margin = new Padding(P(6), P(6), 0, 0) };
+            SetOwnedFont(badge, PreviewStyle.Type(8.5f, FontStyle.Bold, scale));
+            header = BuildTopBar();
             main.Controls.Add(header);
 
             footer = BuildFooter(); main.Controls.Add(footer);
             scroll.Dock = DockStyle.Fill; scroll.AutoScroll = true; scroll.BackColor = PreviewStyle.Canvas;
             main.Controls.Add(scroll); scroll.BringToFront();
-            body = Column(); body.Padding = new Padding(P(32), 0, P(32), P(20)); body.Dock = DockStyle.Top;
+            body = Column(); body.Padding = new Padding(P(28), P(16), P(28), P(18)); body.Dock = DockStyle.Top;
             scroll.Controls.Add(body);
 
             taskCard = new PreviewCard(scale); taskCard.Dock = DockStyle.Top; body.Controls.Add(taskCard);
-            illustration.Height = P(88); illustration.Dock = DockStyle.Top; illustration.Margin = new Padding(0, 0, 0, P(12));
+            illustration.Height = P(100); illustration.Dock = DockStyle.Top; illustration.Margin = new Padding(0, 0, 0, P(12));
             taskCard.Content.Controls.Add(illustration);
             stateStep = MakeLabel("01  화면 공유", 9, FontStyle.Bold); stateStep.ForeColor = PreviewStyle.Accent;
-            stateStep.Margin = new Padding(0, 0, 0, P(8)); taskCard.Content.Controls.Add(stateStep);
-            stateTitle = MakeLabel("Mac에서 이 화면을 사용하세요", 17, FontStyle.Bold);
-            stateTitle.Margin = new Padding(0, 0, 0, P(10)); taskCard.Content.Controls.Add(stateTitle);
+            stateStep.Margin = new Padding(0, 0, 0, P(6)); taskCard.Content.Controls.Add(stateStep);
+            stateTitle = MakeLabel("Mac에서 이 화면을 사용하세요", 16, FontStyle.Bold);
+            stateTitle.Margin = new Padding(0, 0, 0, P(8)); taskCard.Content.Controls.Add(stateTitle);
             stateDescription = MakeLabel("", 10.5f, FontStyle.Regular);
-            stateDescription.Margin = new Padding(0, 0, 0, P(20)); taskCard.Content.Controls.Add(stateDescription);
+            stateDescription.Margin = new Padding(0, 0, 0, P(14)); taskCard.Content.Controls.Add(stateDescription);
 
             hostIdentity = MakeLabel("", 10.5f, FontStyle.Bold);
-            hostIdentity.Margin = new Padding(0, 0, 0, P(12));
+            hostIdentity.Margin = new Padding(0, 0, 0, P(10));
             hostIdentity.AccessibleName = "Mac에서 선택할 이 Windows의 이름과 주소";
             taskCard.Content.Controls.Add(hostIdentity);
 
-            enrollmentCode.Dock = DockStyle.Top; enrollmentCode.AutoSize = false; enrollmentCode.Height = P(60);
-            enrollmentCode.TextAlign = ContentAlignment.MiddleCenter; enrollmentCode.BackColor = PreviewStyle.Surface;
-            enrollmentCode.ForeColor = PreviewStyle.Ink; enrollmentCode.Margin = new Padding(0, 0, 0, P(20));
-            SetOwnedFont(enrollmentCode, new Font("Consolas", 30 * scale, FontStyle.Bold));
+            enrollmentCode.Dock = DockStyle.Top; enrollmentCode.AutoSize = false; enrollmentCode.Height = P(58);
+            enrollmentCode.TextAlign = ContentAlignment.MiddleCenter; enrollmentCode.BackColor = PreviewStyle.Canvas;
+            enrollmentCode.ForeColor = PreviewStyle.Ink; enrollmentCode.Margin = new Padding(0, 0, 0, P(14));
+            SetOwnedFont(enrollmentCode, new Font("Consolas", 28 * scale, FontStyle.Bold));
             enrollmentCode.AccessibleName = "8자리 일회용 연결번호";
             taskCard.Content.Controls.Add(enrollmentCode);
             numberLifetime = MakeLabel(PreviewCopy.NumberLifetime, 9, FontStyle.Regular);
-            numberLifetime.Margin = new Padding(0, 0, 0, P(12)); taskCard.Content.Controls.Add(numberLifetime);
+            numberLifetime.Margin = new Padding(0, 0, 0, P(10)); taskCard.Content.Controls.Add(numberLifetime);
 
             requestPanel = Column(); requestPanel.Dock = DockStyle.Top;
             requestName = MakeLabel("", 13, FontStyle.Bold); requestName.Margin = new Padding(0, 0, 0, P(4));
@@ -212,7 +205,8 @@ namespace Knot.NativePreview
             allowAudio.CheckedChanged += delegate { ApplyCurrentPresentation(); };
             taskCard.Content.Controls.Add(actions);
 
-            filesCard = new PreviewCard(scale); filesCard.Dock = DockStyle.Top; body.Controls.Add(filesCard);
+            cardsGrid = Column(); cardsGrid.Dock = DockStyle.Top; body.Controls.Add(cardsGrid);
+            filesCard = new PreviewCard(scale); filesCard.Dock = DockStyle.Top;
             allowFiles.Text = "파일·폴더 송수신 허용"; allowFiles.Checked = true;
             allowFiles.AutoSize = true; allowFiles.Dock = DockStyle.Top; allowFiles.Margin = new Padding(0, 0, 0, P(8));
             allowFiles.AccessibleName = "공유 폴더 송수신과 직접 끌어온 탐색기 항목 내보내기 허용";
@@ -225,7 +219,8 @@ namespace Knot.NativePreview
             FlowLayoutPanel fileActions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = Padding.Empty };
             fileActions.Controls.AddRange(new Control[] { chooseFileFolder, openFileFolder }); filesCard.Content.Controls.Add(fileActions);
 
-            qualityCard = new PreviewCard(scale); qualityCard.Dock = DockStyle.Top; body.Controls.Add(qualityCard);
+            rightStack = Column(); rightStack.Dock = DockStyle.Top;
+            qualityCard = new PreviewCard(scale); qualityCard.Dock = DockStyle.Top; rightStack.Controls.Add(qualityCard);
             Label qualityTitle = MakeLabel("화질", 9, FontStyle.Bold);
             qualityTitle.Margin = new Padding(0, 0, 0, P(8)); qualityCard.Content.Controls.Add(qualityTitle);
             qualityProfiles.DropDownStyle = ComboBoxStyle.DropDownList; qualityProfiles.FlatStyle = FlatStyle.Flat;
@@ -237,7 +232,7 @@ namespace Knot.NativePreview
             Label qualityHint = MakeLabel("연결한 Mac에서 최대 4K · 60fps까지 바꿀 수 있어요.", 9, FontStyle.Regular);
             qualityHint.Margin = new Padding(0, P(10), 0, 0); qualityCard.Content.Controls.Add(qualityHint);
 
-            networkCard = new PreviewCard(scale); networkCard.Dock = DockStyle.Top; body.Controls.Add(networkCard);
+            networkCard = new PreviewCard(scale); networkCard.Dock = DockStyle.Top; rightStack.Controls.Add(networkCard);
             TableLayoutPanel networkHeading = Column(); networkHeading.ColumnCount = 2; networkHeading.ColumnStyles.Clear();
             networkHeading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); networkHeading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             Label networkTitle = MakeLabel("연결 네트워크", 9, FontStyle.Bold); networkTitle.ForeColor = PreviewStyle.Muted;
@@ -257,6 +252,7 @@ namespace Knot.NativePreview
             legacyMode.Margin = new Padding(0, P(12), 0, 0); legacyMode.AccessibleName = "기존 긴 연결코드 방식";
             SetOwnedFont(legacyMode, PreviewStyle.Type(9, FontStyle.Regular, scale)); networkSettings.Controls.Add(legacyMode);
             SetViewVisible(networkSettings, false); networkCard.Content.Controls.Add(networkSettings);
+            cardsGrid.Controls.Add(filesCard); cardsGrid.Controls.Add(rightStack);
 
             privacy = MakeLabel("허용한 연결에서만 화면과 입력을 공유해요. 연결 권한은 이번 세션에만 유지돼요.", 9, FontStyle.Regular);
             privacy.Margin = new Padding(P(2), 0, P(2), P(12)); body.Controls.Add(privacy);
@@ -264,8 +260,6 @@ namespace Knot.NativePreview
             helpBody = BuildHelp(); helpBody.Dock = DockStyle.Top; SetViewVisible(helpBody, false); scroll.Controls.Add(helpBody);
             desktopNavigation.Click += delegate { ShowHelp(false); };
             helpNavigation.Click += delegate { ShowHelp(true); };
-            compactDesktopNavigation.Click += delegate { ShowHelp(false); };
-            compactHelpNavigation.Click += delegate { ShowHelp(true); };
             networkDisclosure.Click += delegate { networkExpanded = !networkExpanded; SetViewVisible(networkSettings, networkExpanded); ApplyCurrentPresentation(); };
             legacyMode.CheckedChanged += delegate { if (!session.HasServer) ApplyCurrentPresentation(); };
             addresses.SelectedIndexChanged += delegate { UpdateNetwork(); };
@@ -293,7 +287,12 @@ namespace Knot.NativePreview
                 BindActions(); qualityProfiles.SelectedIndex = NativePreferences.Quality;
                 session.LoadCertificateRequirements();
                 powerMonitor = new HostPowerMonitor(delegate { OnUi(delegate { session.OnEnvironmentRecovered(advertisedName, PrepareAudioForStart, RefreshSelectedAdapter, delegate { return addresses.SelectedItem as AdapterChoice; }, delegate { return legacyMode.Checked; }, delegate { return SelectedQuality; }, delegate { return allowFiles.Checked; }, delegate { return fileRootPath; }); }); });
-                trayIcon = new HostTrayIcon(ownedIcon, delegate { Show(); WindowState = FormWindowState.Normal; Activate(); }, StartShareFromButton, delegate { session.StopShare(); }, ManageRegisteredDevices, Close);
+                trayIcon = new HostTrayIcon(ownedIcon,
+                    delegate { Show(); WindowState = FormWindowState.Normal; Activate(); },
+                    StartShareFromButton, delegate { session.StopShare(); }, ManageRegisteredDevices,
+                    delegate { if (!session.HasServer) allowFiles.Checked = !allowFiles.Checked; },
+                    delegate { if (!session.HasServer) allowAudio.Checked = !allowAudio.Checked; },
+                    Close);
                 qualityProfiles.SelectedIndexChanged += delegate { NativePreferences.Quality = qualityProfiles.SelectedIndex; };
                 updates = new NativeUpdates(); updates.Changed += delegate { OnUi(UpdateUpdaterPresentation); };
                 updates.StartAutomaticChecks(); UpdateUpdaterPresentation();
@@ -348,56 +347,39 @@ namespace Knot.NativePreview
         private static string ReadBuildVersion() { return ReadBuildVersion(NativeUpdateConfiguration.Load); }
         internal static string ReadBuildVersion(Func<NativeUpdateConfiguration> readConfiguration)
         { return HostPresentationCopy.ReadBuildVersion(readConfiguration); }
-        private Control BuildSidebar()
+        private TableLayoutPanel BuildTopBar()
         {
-            Panel rail = new Panel { Dock = DockStyle.Fill, BackColor = PreviewStyle.Rail, Margin = Padding.Empty, Padding = new Padding(P(18), P(28), P(18), P(22)) };
-            TableLayoutPanel top = Column(); top.Dock = DockStyle.Top;
-            brandMark = new KnotBrandMark(ownedIcon) { Width = P(40), Height = P(40), MinimumSize = new Size(P(40), P(40)), Margin = new Padding(P(8), 0, 0, P(12)) };
-            top.Controls.Add(brandMark);
-            Label name = MakeLabel("Knot", 21, FontStyle.Bold); name.Margin = new Padding(P(8), 0, 0, P(3)); top.Controls.Add(name);
-            Label preview = MakeLabel(fixtureMode ? "미리보기 · 합성 화면" : "Native Preview", 8.5f, FontStyle.Regular);
-            preview.Margin = new Padding(P(8), 0, 0, P(3)); top.Controls.Add(preview);
-            sidebarBuildVersion = MakeLabel(buildVersion ?? "빌드 정보 없음", 8.5f, FontStyle.Regular);
-            sidebarBuildVersion.AccessibleName = "Knot 버전 " + (buildVersion ?? "정보 없음");
-            sidebarBuildVersion.Margin = new Padding(P(8), 0, 0, P(28)); top.Controls.Add(sidebarBuildVersion);
-            foreach (PreviewButton button in new PreviewButton[] { desktopNavigation, helpNavigation })
-            { button.Dock = DockStyle.Top; button.AutoSize = false; button.Height = P(44); button.Margin = new Padding(0, 0, 0, P(6)); top.Controls.Add(button); }
-            rail.Controls.Add(top);
-            Label footer = MakeLabel("컴퓨터를 잇다.\r\n작업을 이어가다.", 9, FontStyle.Regular);
-            footer.Dock = DockStyle.Bottom; footer.Margin = new Padding(P(8), 0, 0, 0); rail.Controls.Add(footer);
-            return rail;
-        }
-        private FlowLayoutPanel BuildCompactNavigation()
-        {
-            FlowLayoutPanel navigation = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = Padding.Empty };
-            compactBrandMark = new KnotBrandMark(ownedIcon) { Width = P(24), Height = P(24), MinimumSize = new Size(P(24), P(24)), Margin = new Padding(0, P(4), P(8), 0) };
-            navigation.Controls.Add(compactBrandMark);
-            compactBuildVersion = MakeLabel("Knot · " + (buildVersion ?? "빌드 정보 없음"), 10, FontStyle.Bold);
-            compactBuildVersion.AccessibleName = "Knot 버전 " + (buildVersion ?? "정보 없음");
-            compactBuildVersion.Dock = DockStyle.None; compactBuildVersion.Margin = new Padding(0, P(5), P(12), 0); navigation.Controls.Add(compactBuildVersion);
-            foreach (PreviewButton button in new PreviewButton[] { compactDesktopNavigation, compactHelpNavigation })
-            {
-                SetOwnedFont(button, PreviewStyle.Type(9, FontStyle.Bold, scale));
-                button.Padding = new Padding(P(8), P(5), P(8), P(5)); button.MinimumSize = new Size(0, P(32));
-                button.Margin = new Padding(0, 0, P(6), 0); navigation.Controls.Add(button);
-            }
-            return navigation;
+            TableLayoutPanel bar = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = PreviewStyle.Surface, Margin = Padding.Empty, Padding = new Padding(P(24), P(10), P(24), P(10)), ColumnCount = 3, RowCount = 1 };
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bar.Paint += delegate(object sender, PaintEventArgs e) { using (Pen line = new Pen(PreviewStyle.Border)) e.Graphics.DrawLine(line, 0, bar.Height - 1, bar.Width, bar.Height - 1); };
+            FlowLayoutPanel left = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = PreviewStyle.Surface, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
+            brandMark = new KnotBrandMark(ownedIcon) { Width = P(26), Height = P(26), MinimumSize = new Size(P(26), P(26)), Margin = new Padding(0, P(3), P(8), 0) };
+            Label name = new Label { Text = "Knot", AutoSize = true, UseMnemonic = false, ForeColor = PreviewStyle.Ink, BackColor = PreviewStyle.Surface, Margin = new Padding(0, P(4), P(4), 0) };
+            SetOwnedFont(name, PreviewStyle.Type(13f, FontStyle.Bold, scale));
+            left.Controls.AddRange(new Control[] { brandMark, name, badge });
+            FlowLayoutPanel center = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = PreviewStyle.Surface, Margin = Padding.Empty, Anchor = AnchorStyles.None };
+            center.Controls.AddRange(new Control[] { desktopNavigation, helpNavigation });
+            topBuildVersion = new Label { Text = buildVersion ?? "빌드 정보 없음", AutoSize = true, UseMnemonic = false, ForeColor = PreviewStyle.Muted, BackColor = PreviewStyle.Surface, Anchor = AnchorStyles.Right, Margin = new Padding(P(10), P(6), 0, 0), AccessibleName = "Knot 버전 " + (buildVersion ?? "정보 없음") };
+            SetOwnedFont(topBuildVersion, PreviewStyle.Type(8.5f, FontStyle.Regular, scale));
+            bar.Controls.Add(left, 0, 0); bar.Controls.Add(center, 1, 0); bar.Controls.Add(topBuildVersion, 2, 0);
+            return bar;
         }
         private Panel BuildFooter()
         {
-            Panel footer = new Panel { Dock = DockStyle.Bottom, Height = P(88), Padding = new Padding(P(32), P(18), P(32), P(18)), BackColor = PreviewStyle.Canvas };
-            footer.Paint += delegate(object sender, PaintEventArgs e) { using (Pen line = new Pen(PreviewStyle.Border)) e.Graphics.DrawLine(line, P(32), 0, footer.Width - P(32), 0); };
+            Panel footer = new Panel { Dock = DockStyle.Bottom, Height = P(70), Padding = new Padding(P(28), P(14), P(28), P(14)), BackColor = PreviewStyle.Canvas };
+            footer.Paint += delegate(object sender, PaintEventArgs e) { using (Pen line = new Pen(PreviewStyle.Border)) e.Graphics.DrawLine(line, P(28), 0, footer.Width - P(28), 0); };
             TableLayoutPanel row = Column(); row.Dock = DockStyle.Fill; row.AutoSize = false; row.ColumnCount = 2; row.ColumnStyles.Clear();
             row.RowCount = 1; row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             status.ReadOnly = true; status.Multiline = true; status.WordWrap = true; status.BorderStyle = BorderStyle.None;
             status.BackColor = PreviewStyle.Canvas; status.ForeColor = PreviewStyle.Muted; SetOwnedFont(status, PreviewStyle.Type(9.5f, FontStyle.Regular, scale));
-            status.Dock = DockStyle.Fill; status.Margin = new Padding(0, P(3), P(18), 0); status.AccessibleName = "현재 공유 상태";
+            status.Dock = DockStyle.Fill; status.Margin = new Padding(0, P(3), P(16), 0); status.AccessibleName = "현재 공유 상태";
             stop.Margin = Padding.Empty; row.Controls.Add(status, 0, 0); row.Controls.Add(stop, 1, 0); footer.Controls.Add(row); return footer;
         }
         private TableLayoutPanel BuildHelp()
         {
-            TableLayoutPanel help = Column(); help.Padding = new Padding(P(32), 0, P(32), P(20));
+            TableLayoutPanel help = Column(); help.Padding = new Padding(P(28), P(16), P(28), P(18));
             PreviewCard steps = new PreviewCard(scale); steps.Dock = DockStyle.Top;
             Label title = MakeLabel("8자리 번호로 연결하기", 17, FontStyle.Bold); title.Margin = new Padding(0, 0, 0, P(20)); steps.Content.Controls.Add(title);
             foreach (HostHelpStep step in HostPresentationCopy.HelpSteps) AddHelpStep(steps.Content, step.Title, step.Description);
@@ -426,14 +408,9 @@ namespace Knot.NativePreview
         private void ShowHelp(bool show)
         {
             helpVisible = show; SetViewVisible(body, !show); SetViewVisible(helpBody, show);
-            headerTitle.Text = show ? "처음 연결하기" : "Windows 화면 공유";
-            headerSubtitle.Text = show ? "Windows에서 시작하고, Mac에서 선택한 뒤 번호를 입력해요." : "이 PC를 Mac에서 사용하기 · 계정 없이 3단계로 연결";
             desktopNavigation.Selected = !show; helpNavigation.Selected = show; desktopNavigation.Invalidate(); helpNavigation.Invalidate();
-            compactDesktopNavigation.Selected = !show; compactHelpNavigation.Selected = show; compactDesktopNavigation.Invalidate(); compactHelpNavigation.Invalidate();
             desktopNavigation.AccessibleDescription = show ? "이 PC 공유 화면으로 이동" : "현재 선택한 화면";
             helpNavigation.AccessibleDescription = show ? "현재 선택한 화면" : "연결 안내 화면으로 이동";
-            compactDesktopNavigation.AccessibleDescription = desktopNavigation.AccessibleDescription;
-            compactHelpNavigation.AccessibleDescription = helpNavigation.AccessibleDescription;
             scroll.AutoScrollPosition = Point.Empty; ApplyResponsiveLayout(); UpdateWrapWidths();
         }
         private float CurrentLayoutScale { get { return fixtureMode ? scale : DeviceDpi / 96f; } }
@@ -467,7 +444,7 @@ namespace Knot.NativePreview
         }
         private void ApplyResponsiveLayout()
         {
-            if (responsiveLayout || shell == null || footer == null || body == null || helpBody == null || networkCard == null) return;
+            if (responsiveLayout || main == null || footer == null || body == null || helpBody == null || networkCard == null) return;
             responsiveLayout = true;
             try
             {
@@ -493,13 +470,10 @@ namespace Knot.NativePreview
                 }
                 compactMode = m.Compact;
                 enrollmentCode.Height = m.EnrollmentCodeHeight;
-                SetViewVisible(rail, m.ShowRail); shell.ColumnStyles[0].Width = m.SidebarWidth;
-                SetViewVisible(compactNavigation, m.Compact); SetViewVisible(headerTitle, !m.Compact); SetViewVisible(headerSubtitle, !m.Compact);
                 header.Padding = new Padding(m.HeaderPadH, m.HeaderPadTop, m.HeaderPadH, m.HeaderPadBottom);
-                badge.Margin = new Padding(0, m.BadgeTopMargin, 0, 0);
-                body.Padding = helpBody.Padding = new Padding(m.BodyPadH, 0, m.BodyPadH, m.BodyPadBottom);
+                body.Padding = helpBody.Padding = new Padding(m.BodyPadH, R(m.Compact ? 10 : 16), m.BodyPadH, m.BodyPadBottom);
                 taskCard.Padding = networkCard.Padding = qualityCard.Padding = filesCard.Padding = new Padding(m.CardPadding);
-                taskCard.Margin = networkCard.Margin = qualityCard.Margin = filesCard.Margin = new Padding(0, 0, 0, m.CardBottomMargin);
+                taskCard.Margin = networkCard.Margin = qualityCard.Margin = new Padding(0, 0, 0, m.CardBottomMargin);
                 foreach (Control control in helpBody.Controls)
                 {
                     PreviewCard card = control as PreviewCard;
@@ -515,11 +489,31 @@ namespace Knot.NativePreview
                 SetViewVisible(requestWarning, m.ShowRequestWarning);
                 trustPanel.Margin = new Padding(0, 0, 0, m.TrustPanelBottomMargin);
                 SetViewVisible(networkCard, m.ShowNetworkCard); SetViewVisible(privacy, m.ShowPrivacy);
+                bool wantRight = (localVisibility.ContainsKey(qualityCard) ? localVisibility[qualityCard] : qualityCard.Visible) || m.ShowNetworkCard;
+                bool wantFiles = localVisibility.ContainsKey(filesCard) ? localVisibility[filesCard] : filesCard.Visible;
+                bool useTwoColumns = m.ShowTwoColumnCards && wantFiles && wantRight;
+                SetViewVisible(rightStack, wantRight);
+                if (!twoColumnApplied || twoColumnMode != useTwoColumns)
+                {
+                    cardsGrid.SuspendLayout();
+                    cardsGrid.Controls.Clear(); cardsGrid.ColumnStyles.Clear(); cardsGrid.RowStyles.Clear();
+                    cardsGrid.ColumnCount = useTwoColumns ? 2 : 1; cardsGrid.RowCount = useTwoColumns ? 1 : 2;
+                    cardsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, useTwoColumns ? 50 : 100));
+                    if (useTwoColumns) cardsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+                    cardsGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    if (!useTwoColumns) cardsGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    filesCard.Margin = new Padding(0, 0, useTwoColumns ? R(7) : 0, m.CardBottomMargin);
+                    rightStack.Margin = useTwoColumns ? new Padding(R(7), 0, 0, 0) : Padding.Empty;
+                    cardsGrid.Controls.Add(filesCard, 0, 0);
+                    cardsGrid.Controls.Add(rightStack, useTwoColumns ? 1 : 0, useTwoColumns ? 0 : 1);
+                    cardsGrid.ResumeLayout(true);
+                    twoColumnMode = useTwoColumns; twoColumnApplied = true;
+                }
                 stop.MinimumSize = new Size(0, m.ActionMinHeight);
                 stop.Padding = new Padding(m.ActionPadH, m.ActionPadV, m.ActionPadH, m.ActionPadV);
                 footer.Padding = new Padding(m.FooterPadH, m.FooterPadV, m.FooterPadH, m.FooterPadV);
                 status.Margin = new Padding(0, R(2), m.StatusRightMargin, 0);
-                TraceFixture("responsive-before-shell"); shell.PerformLayout(); TraceFixture("responsive-after-shell");
+                TraceFixture("responsive-before-shell"); main.PerformLayout(); cardsGrid.PerformLayout(); TraceFixture("responsive-after-shell");
                 header.PerformLayout(); TraceFixture("responsive-after-header"); UpdateWrapWidths(); TraceFixture("responsive-after-wrap");
                 if (!helpVisible) trustPanel.SetMetrics(m.TrustTitleGap, m.TrustMinPinHeight, m.TrustPadding);
                 TraceFixture("responsive-after-trust");
@@ -530,9 +524,6 @@ namespace Knot.NativePreview
                 if (footer.Height != footerHeight) footer.Height = footerHeight;
                 footer.PerformLayout();
                 TraceFixture("responsive-after-footer");
-                // Footer and scrollbar changes may alter available label width.
-                // Reconcile once from this explicit input transaction; child
-                // SizeChanged events never schedule another full transaction.
                 UpdateWrapWidths();
                 TraceFixture("responsive-exit");
             }
@@ -612,7 +603,7 @@ namespace Knot.NativePreview
             fileFolderHint.ForeColor = fileStatus.Length == 0 ? PreviewStyle.Muted : PreviewStyle.Warning;
             SetViewVisible(filesCard, text.Idle || view.Phase == HostViewPhase.Sharing);
             if (status.Text != view.Status) status.Text = view.Status;
-            if (trayIcon != null) trayIcon.UpdateState(view.Phase, view.RunPresent);
+            if (trayIcon != null) trayIcon.UpdateState(view.Phase, view.RunPresent, rawCode, allowFiles.Checked, allowAudio.Checked);
             ApplyResponsiveLayout(); UpdateWrapWidths();
         }
         internal void SetFixturePresentation(HostViewSnapshot snapshot, bool showHelp)
@@ -666,9 +657,8 @@ namespace Knot.NativePreview
         {
             get
             {
-                Label visible = compactMode ? compactBuildVersion : sidebarBuildVersion;
-                return buildVersion != null && visible.Visible && visible.Text.Contains(buildVersion) &&
-                    visible.Parent.ClientRectangle.Contains(visible.Bounds) && ClientRectangle.Contains(BoundsWithin(visible, this));
+                return buildVersion != null && topBuildVersion != null && topBuildVersion.Visible && topBuildVersion.Text.Contains(buildVersion) &&
+                    topBuildVersion.Parent.ClientRectangle.Contains(topBuildVersion.Bounds) && ClientRectangle.Contains(BoundsWithin(topBuildVersion, this));
             }
         }
         internal string DisplayedStatus { get { return status.Text; } }
@@ -681,7 +671,7 @@ namespace Knot.NativePreview
         internal bool CopyVisible { get { return copy.Visible; } }
         internal bool CopyEnabled { get { return copy.Visible && copy.Enabled; } }
         internal bool ApprovalEnabled { get { return approve.Visible && approve.Enabled && decline.Visible && decline.Enabled; } }
-        internal bool FixtureBrandPainted { get { return brandMark != null && brandMark.Visible && brandMark.DrawCalls > 0 || compactBrandMark != null && compactBrandMark.Visible && compactBrandMark.DrawCalls > 0; } }
+        internal bool FixtureBrandPainted { get { return brandMark != null && brandMark.Visible && brandMark.DrawCalls > 0; } }
         internal bool FixtureCompactMode { get { return compactMode; } }
         internal bool FixtureQualityEditable { get { return qualityProfiles.Enabled; } }
         internal MediaQualityProfile SelectedQuality { get { return qualityProfiles.SelectedItem as MediaQualityProfile ?? MediaQualityProfile.Sharp4K; } }

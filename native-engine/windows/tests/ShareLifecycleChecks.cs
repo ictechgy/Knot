@@ -108,9 +108,9 @@ namespace Knot.NativePreview
             Check(resolvedAdapter != null && resolvedAdapter.Address.ToString() == "100.64.0.5" && resolvedScope.RootName == "KnotShared");
 
             HostLayoutMetrics wideIdle = HostLayoutMetrics.Compute(1040, 740, 1f, HostViewPhase.Idle, false);
-            Check(!wideIdle.Compact && wideIdle.ShowRail && wideIdle.ShowIllustration && wideIdle.SidebarWidth == 204 && wideIdle.FooterMinHeight == 88);
+            Check(!wideIdle.Compact && !wideIdle.ShowRail && wideIdle.ShowTwoColumnCards && wideIdle.ShowIllustration && wideIdle.SidebarWidth == 0 && wideIdle.FooterMinHeight == 70);
             HostLayoutMetrics compactSharing = HostLayoutMetrics.Compute(800, 600, 1f, HostViewPhase.Sharing, true);
-            Check(compactSharing.Compact && !compactSharing.ShowRail && !compactSharing.ShowNetworkCard && !compactSharing.ShowStateTitle && compactSharing.SidebarWidth == 0);
+            Check(compactSharing.Compact && !compactSharing.ShowRail && !compactSharing.ShowTwoColumnCards && !compactSharing.ShowNetworkCard && !compactSharing.ShowStateTitle && compactSharing.SidebarWidth == 0);
             HostLayoutMetrics scaledCompact = HostLayoutMetrics.Compute(1400, 900, 2f, HostViewPhase.Invitation, true);
             Check(scaledCompact.Compact && scaledCompact.ShowStateDescription && scaledCompact.EnrollmentCodeHeight == 92);
 

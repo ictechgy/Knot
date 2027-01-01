@@ -37,17 +37,17 @@ namespace Knot.NativePreview
 
     internal static class PreviewStyle
     {
-        // Calm Studio (A) palette: serene slate ink, airy neutral canvas, teal status accent.
-        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(244, 245, 246); } }
-        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(236, 239, 242); } }
+        // Stage Gallery (A) Fluent 2 palette: crisp Mica neutral canvas, pure white cards, studio teal accent.
+        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(236, 239, 243); } }
+        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(227, 232, 239); } }
         internal static Color Surface { get { return SystemColors.Window; } }
-        internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(22, 32, 42); } }
-        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(98, 110, 122); } }
-        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(224, 228, 233); } }
-        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(23, 128, 125); } }
-        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(229, 244, 243); } }
-        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(180, 48, 56); } }
-        internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(154, 96, 24); } }
+        internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(15, 23, 42); } }
+        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(91, 103, 120); } }
+        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(220, 226, 234); } }
+        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(15, 118, 110); } }
+        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(230, 244, 242); } }
+        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(190, 38, 51); } }
+        internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(161, 98, 7); } }
         internal static Font Type(float size, FontStyle weight, float scale) { return new Font("Segoe UI", size * scale, weight, GraphicsUnit.Point); }
         internal static GraphicsPath Rounded(Rectangle bounds, int radius)
         {
@@ -143,7 +143,7 @@ namespace Knot.NativePreview
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle rectangle = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
-            using (GraphicsPath path = PreviewStyle.Rounded(rectangle, (int)Math.Round(10 * layoutScale * e.Graphics.DpiX / 96)))
+            using (GraphicsPath path = PreviewStyle.Rounded(rectangle, (int)Math.Round(12 * layoutScale * e.Graphics.DpiX / 96)))
             using (Brush fill = new SolidBrush(PreviewStyle.Surface))
             using (Pen border = new Pen(PreviewStyle.Border))
             { e.Graphics.FillPath(fill, path); e.Graphics.DrawPath(border, path); }
@@ -237,42 +237,45 @@ namespace Knot.NativePreview
             {
                 graphics.PageUnit = GraphicsUnit.Pixel;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                // Centered Windows monitor in Calm Studio Teal (preserves MonitorGeometry pane & DPI-identity contract),
-                // flanked by Concept B Knot cord + MacBook node when wide canvas room is available.
+                // Stage Gallery (A): dark sapphire 16:9 Windows 11 display stage backdrop (strictly pixel-based for DPI identity)
+                // framing the centered MonitorGeometry monitor + 4 Studio Teal panes.
                 float u = geometry.Unit;
                 float stroke = Math.Max(0.75f, 2f * u);
+                if (!SystemInformation.HighContrast && ClientSize.Width >= 140 && ClientSize.Height >= 40)
+                {
+                    Rectangle stage = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1));
+                    int stageRadius = Math.Max(2, (int)Math.Round(Math.Min(12f, ClientSize.Height * 0.14f)));
+                    using (GraphicsPath stagePath = PreviewStyle.Rounded(stage, stageRadius))
+                    using (LinearGradientBrush bg = new LinearGradientBrush(stage, Color.FromArgb(15, 23, 42), Color.FromArgb(20, 44, 68), 22f))
+                    using (Pen stageBorder = new Pen(Color.FromArgb(36, 56, 82), 1f))
+                    {
+                        graphics.FillPath(bg, stagePath);
+                        graphics.SetClip(stagePath, CombineMode.Intersect);
+                        int glowW = Math.Max(40, ClientSize.Width / 2);
+                        using (Brush glowA = new SolidBrush(Color.FromArgb(40, 15, 118, 110)))
+                            graphics.FillEllipse(glowA, ClientSize.Width - glowW + glowW / 6, -ClientSize.Height / 3, glowW, ClientSize.Height * 2);
+                        using (Brush glowB = new SolidBrush(Color.FromArgb(32, 37, 99, 235)))
+                            graphics.FillEllipse(glowB, -glowW / 4, ClientSize.Height / 3, glowW, ClientSize.Height);
+                        int barH = Math.Max(5, (int)Math.Round(ClientSize.Height * 0.11f));
+                        using (Brush bar = new SolidBrush(Color.FromArgb(120, 10, 16, 28)))
+                            graphics.FillRectangle(bar, 0, ClientSize.Height - barH, ClientSize.Width, barH);
+                        int pillW = Math.Max(18, Math.Min(56, ClientSize.Width / 12));
+                        using (Brush pill = new SolidBrush(Color.FromArgb(110, 226, 232, 240)))
+                            graphics.FillRectangle(pill, (ClientSize.Width - pillW) / 2, ClientSize.Height - barH + Math.Max(1, barH / 3), pillW, Math.Max(2, barH / 3));
+                        graphics.ResetClip();
+                        graphics.DrawPath(stageBorder, stagePath);
+                    }
+                }
+                Color screenFill = SystemInformation.HighContrast ? PreviewStyle.AccentWash : Color.FromArgb(24, 38, 58);
+                Color frameStroke = SystemInformation.HighContrast ? PreviewStyle.Accent : Color.FromArgb(94, 234, 212);
                 using (GraphicsPath path = PreviewStyle.Rounded(Rectangle.Round(geometry.Screen), Math.Max(1, (int)Math.Round(7 * u))))
-                using (Brush fill = new SolidBrush(PreviewStyle.AccentWash))
-                using (Pen border = new Pen(PreviewStyle.Accent, stroke))
+                using (Brush fill = new SolidBrush(screenFill))
+                using (Pen border = new Pen(frameStroke, stroke))
                 { graphics.FillPath(fill, path); graphics.DrawPath(border, path); }
-                using (Pen pen = new Pen(PreviewStyle.Accent, stroke))
+                using (Pen pen = new Pen(frameStroke, stroke))
                 {
                     graphics.DrawLine(pen, geometry.StemTop, geometry.StemBottom);
                     graphics.DrawLine(pen, geometry.BaseLeft, geometry.BaseRight);
-                }
-                if (ClientSize.Width >= geometry.Screen.Width + 140f * u)
-                {
-                    float midY = geometry.Screen.Top + geometry.Screen.Height * 0.5f;
-                    float cordStart = geometry.Screen.Right + 10f * u;
-                    float cordEnd = cordStart + 46f * u;
-                    RectangleF mac = new RectangleF(cordEnd + 8f * u, geometry.Screen.Top + 12f * u, 56f * u, 40f * u);
-                    using (GraphicsPath macPath = PreviewStyle.Rounded(Rectangle.Round(mac), Math.Max(1, (int)Math.Round(6 * u))))
-                    using (Brush surf = new SolidBrush(PreviewStyle.Surface))
-                    using (Pen accentPen = new Pen(PreviewStyle.Accent, Math.Max(0.75f, 1.8f * u)))
-                    using (Pen inkPen = new Pen(PreviewStyle.Ink, Math.Max(0.75f, 1.8f * u)))
-                    {
-                        graphics.DrawBezier(accentPen,
-                            new PointF(cordStart, midY),
-                            new PointF(cordStart + 15f * u, midY - 12f * u),
-                            new PointF(cordEnd - 15f * u, midY + 12f * u),
-                            new PointF(cordEnd, midY));
-                        float knotR = 5.5f * u;
-                        float kx = (cordStart + cordEnd) * 0.5f;
-                        graphics.FillEllipse(surf, kx - knotR, midY - knotR, knotR * 2f, knotR * 2f);
-                        graphics.DrawEllipse(accentPen, kx - knotR, midY - knotR, knotR * 2f, knotR * 2f);
-                        graphics.FillPath(surf, macPath); graphics.DrawPath(inkPen, macPath);
-                        graphics.DrawLine(inkPen, mac.Left - 5f * u, mac.Bottom + 5f * u, mac.Right + 5f * u, mac.Bottom + 5f * u);
-                    }
                 }
                 RectangleF interior = geometry.Screen;
                 interior.Inflate(-stroke, -stroke);
@@ -286,16 +289,18 @@ namespace Knot.NativePreview
         }
     }
 
-    /// Concept C Windows System Tray quick hub: status tooltip, 1-click open/start/stop/devices.
+    /// Option C Command Hub Windows System Tray: left-click opens Quick-Settings flyout, right-click opens classic menu.
     internal sealed class HostTrayIcon : IDisposable
     {
         private readonly NotifyIcon notify;
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem statusItem, toggleShareItem;
+        private readonly HostTrayFlyout flyout;
         private bool disposed;
 
-        internal HostTrayIcon(Icon icon, Action onOpen, Action onStart, Action onStop, Action onManageDevices, Action onExit)
+        internal HostTrayIcon(Icon icon, Action onOpen, Action onStart, Action onStop, Action onManageDevices, Action onToggleFiles, Action onToggleAudio, Action onExit)
         {
+            flyout = new HostTrayFlyout(onOpen, onStart, onStop, onManageDevices, onToggleFiles, onToggleAudio, onExit);
             menu = new ContextMenuStrip();
             statusItem = new ToolStripMenuItem("Knot · 공유 꺼짐") { Enabled = false };
             ToolStripMenuItem openItem = new ToolStripMenuItem("Knot 열기");
@@ -312,10 +317,14 @@ namespace Knot.NativePreview
             exitItem.Click += delegate { if (onExit != null) onExit(); };
             menu.Items.AddRange(new ToolStripItem[] { statusItem, new ToolStripSeparator(), openItem, toggleShareItem, devicesItem, new ToolStripSeparator(), exitItem });
             notify = new NotifyIcon { Icon = icon, Text = "Knot · 공유 꺼짐", ContextMenuStrip = menu, Visible = icon != null };
-            notify.DoubleClick += delegate { if (onOpen != null) onOpen(); };
+            notify.MouseClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) flyout.ToggleNearTray();
+            };
+            notify.DoubleClick += delegate { flyout.Hide(); if (onOpen != null) onOpen(); };
         }
 
-        internal void UpdateState(HostViewPhase phase, bool runPresent)
+        internal void UpdateState(HostViewPhase phase, bool runPresent, string enrollmentCode, bool filesAllowed, bool audioAllowed)
         {
             if (disposed) return;
             string label = phase == HostViewPhase.Sharing ? "Knot · Mac 연결됨"
@@ -326,12 +335,14 @@ namespace Knot.NativePreview
             notify.Text = label;
             toggleShareItem.Text = runPresent ? "공유 중지" : "화면 공유 시작";
             toggleShareItem.Tag = runPresent ? "stop" : "start";
+            flyout.UpdateState(phase, runPresent, enrollmentCode, filesAllowed, audioAllowed);
         }
 
         public void Dispose()
         {
             if (disposed) return;
             disposed = true;
+            try { flyout.Dispose(); } catch { }
             try { notify.Visible = false; notify.Dispose(); } catch { }
             try { menu.Dispose(); } catch { }
         }

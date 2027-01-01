@@ -32,7 +32,7 @@ struct KnotNativePreviewApp: App {
         Window("Knot", id: "main") {
             NativeMainContent(model: model, windowState: windowState, preferences: preferences, quick: quick, updates: updates, power: power, videoIdle: videoIdle, lifecycle: lifecycle)
         }
-            .defaultSize(width: 1120, height: 740)
+            .defaultSize(width: 1080, height: 700)
             .commands {
                 CommandGroup(replacing: .newItem) {}
                 CommandMenu("연결") {
@@ -45,7 +45,7 @@ struct KnotNativePreviewApp: App {
                 }
             }
         MenuBarExtra("Knot", systemImage: model.phase == .streaming ? "display.and.arrow.down" : "display") {
-            NativeMenuHubPopover(model: model, windowState: windowState, quick: quick, updates: updates)
+            NativeCommandHubPopover(model: model, windowState: windowState, quick: quick, updates: updates)
         }
         .menuBarExtraStyle(.window)
     }
@@ -79,86 +79,115 @@ private struct NativeMainContent: View {
     }
 }
 
-/// Concept C top-right Menu Bar Quick Hub: 1-click reconnect, live status, and window toggle.
-private struct NativeMenuHubPopover: View {
+/// Option C — Command Hub Menu Bar Popover (Raycast × macOS Control Center).
+private struct NativeCommandHubPopover: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject var model: SessionModel
     @ObservedObject var windowState: NativeWindowState
     @ObservedObject var quick: NativeQuickActivation
     @ObservedObject var updates: NativeUpdateModel
+    @State private var query = ""
 
+    private var filteredDevices: [SavedNativeDevice] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return model.savedDevices }
+        return model.savedDevices.filter {
+            $0.name.localizedCaseInsensitiveContains(trimmed) || $0.address.contains(trimmed)
+        }
+    }
     private var activeName: String {
-        model.selectedTrustedDevice?.name ?? (model.active ? "Windows PC" : "연결된 PC 없음")
-    }
-    private var statusColor: Color {
-        if model.phase == .streaming { return NativeStyle.teal }
-        if model.hasPendingReconnect || model.active { return .orange }
-        return .secondary
-    }
-    private var statusText: String {
-        if model.phase == .streaming { return "연결됨" }
-        if model.hasPendingReconnect { return "다시 연결 중" }
-        if model.active { return "연결 확인 중" }
-        return "대기 중"
+        model.selectedTrustedDevice?.name ?? (model.active ? "Windows PC" : "Knot")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                NativeBrandMark(size: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: activeName).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                    HStack(spacing: 5) {
-                        Circle().fill(statusColor).frame(width: 7, height: 7)
-                        Text(statusText).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Button("열기") { openWindow(id: "main"); windowState.activate() }
-                    .buttonStyle(NativeQuietButtonStyle())
+        VStack(alignment: .leading, spacing: 12) {
+            // Raycast-style compact search / quick-switch bar
+            HStack(spacing: 9) {
+                NativeBrandMark(size: 22)
+                TextField("연결할 PC 검색…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                Text("⌃⌥⌘B")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 11).padding(.vertical, 9)
+            .background(NativeStyle.subSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(NativeStyle.border, lineWidth: 1) }
 
+            // Active / Reconnecting strip OR miniature thumbnail PC rows
             if model.active || model.hasPendingReconnect {
-                HStack(spacing: 8) {
-                    if model.hasPendingReconnect && !model.active {
-                        Button("지금 다시 시도") {
-                            openWindow(id: "main"); windowState.activate()
-                            model.retryNow()
-                        }.buttonStyle(NativePrimaryButtonStyle()).frame(maxWidth: .infinity)
-                    } else {
-                        Button("화면 보기 · ⌃⌥⌘B") {
-                            openWindow(id: "main"); windowState.activate()
-                        }.buttonStyle(NativePrimaryButtonStyle()).frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(model.phase == .streaming ? NativeStyle.teal : Color.orange)
+                            .frame(width: 8, height: 8)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: activeName).font(.system(size: 13.5, weight: .bold)).lineLimit(1)
+                            Text(model.phase == .streaming ? "연결됨" : model.hasPendingReconnect ? "잠자기 복귀 · 자동 재연결 중" : "연결 확인 중")
+                                .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
                     }
-                    Button("종료") { model.disconnect() }
-                        .buttonStyle(NativeQuietButtonStyle())
+                    HStack(spacing: 8) {
+                        if model.hasPendingReconnect && !model.active {
+                            Button("지금 다시 시도") {
+                                openWindow(id: "main"); windowState.activate(); model.retryNow()
+                            }.buttonStyle(NativePrimaryButtonStyle(compact: true)).frame(maxWidth: .infinity)
+                        } else {
+                            Button("화면 열기") {
+                                openWindow(id: "main"); windowState.activate()
+                            }.buttonStyle(NativePrimaryButtonStyle(compact: true)).frame(maxWidth: .infinity)
+                        }
+                        Button("종료") { model.disconnect() }
+                            .buttonStyle(NativeQuietButtonStyle(compact: true))
+                    }
                 }
-            } else if !model.savedDevices.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("저장한 PC").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    ForEach(model.savedDevices) { device in
+                .padding(12)
+                .background(NativeStyle.subSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            } else if !filteredDevices.isEmpty {
+                VStack(spacing: 7) {
+                    ForEach(Array(filteredDevices.prefix(4).enumerated()), id: \.element.id) { idx, device in
                         Button {
                             openWindow(id: "main"); windowState.activate()
                             model.connectSaved(device.id)
                         } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: "desktopcomputer").font(.system(size: 14)).foregroundStyle(NativeStyle.teal)
-                                Text(verbatim: device.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                NativeScreenThumbView(
+                                    style: idx % 2 == 0 ? .sapphire : .studioTeal,
+                                    badgeText: nil, badgeDot: NativeStyle.teal, compact: true
+                                ).frame(width: 52)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: device.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(NativeStyle.ink).lineLimit(1)
+                                    Text(verbatim: device.address).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                                }
                                 Spacer()
-                                Text("연결").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(NativeStyle.teal)
+                                Text("연결 ↵").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(NativeStyle.teal)
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 8)
-                            .background(NativeStyle.canvas, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .padding(8)
+                            .background(NativeStyle.subSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(NativeStyle.border, lineWidth: 1) }
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }
-            } else {
-                Button {
-                    openWindow(id: "main"); windowState.activate()
-                } label: {
-                    Text("Windows PC 연결하기").frame(maxWidth: .infinity)
-                }.buttonStyle(NativePrimaryButtonStyle())
+            }
+
+            // Control Center 2-column tactile bento tiles
+            HStack(spacing: 8) {
+                NativeControlTile(
+                    title: "자동 복구",
+                    subtitle: model.autoReconnect ? "잠자기 후 재연결" : "꺼짐",
+                    symbol: "arrow.clockwise.circle",
+                    isOn: model.autoReconnect
+                ) { model.autoReconnect.toggle() }
+
+                NativeControlTile(
+                    title: "새 PC 연결",
+                    subtitle: "주변 검색 · 번호",
+                    symbol: "plus.circle",
+                    isOn: false
+                ) { openWindow(id: "main"); windowState.activate() }
             }
 
             if !quick.shortcutAvailable {
@@ -166,21 +195,24 @@ private struct NativeMenuHubPopover: View {
             }
             Divider()
             HStack {
+                Button("창 열기") { openWindow(id: "main"); windowState.activate() }
+                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.secondary)
+                Spacer()
                 if updates.available {
-                    Button("업데이트") { updates.install { model.prepareForUpdate() } }.buttonStyle(.link).font(.system(size: 12))
+                    Button("업데이트") { updates.install { model.prepareForUpdate() } }.buttonStyle(.link).font(.system(size: 11.5))
                 } else {
                     Button("업데이트 확인") { updates.check() }
-                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(.secondary)
                         .disabled(updates.checking || !updates.configured)
                 }
-                Spacer()
-                Button("Knot 종료") { model.disconnect(); updates.stop(); quick.stop(); NSApp.terminate(nil) }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("·").foregroundStyle(.tertiary)
+                Button("종료") { model.disconnect(); updates.stop(); quick.stop(); NSApp.terminate(nil) }
+                    .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
         }
-        .padding(16)
-        .frame(width: 288)
-        .background(NativeStyle.surface)
+        .padding(14)
+        .frame(width: 344)
+        .background(.ultraThinMaterial)
     }
 }
 

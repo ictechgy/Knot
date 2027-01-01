@@ -1,5 +1,20 @@
 # Design
 
+## Native.21 Stage Gallery (A) + Command Hub Tray/Menu Bar (C) (2027-01-01)
+
+User-approved flagship desktop utility redesign superseding the earlier sparse single-card layout and legacy 2012 left-rail WinForms sidebar. Reference lineage: **Screens 5** (16:9 visual workstation thumbnails), **Apple HIG macOS 26 Liquid Glass** (unified translucent topbar pill navigation, concentric geometry), **Microsoft Fluent 2** (Mica-tinted canvas, 1px tonal stroke cards, single-stage layout without legacy left rail), and **Raycast / macOS Control Center / Windows 11 Quick Settings** for the compact system tray & menu bar hub.
+
+- **Stage Gallery (A — Main Windows, macOS & Windows)**:
+  - **No dead empty void, no toy wire-line clipart**: Replace sparse centered single-box screens with balanced **16:9 workstation display preview cards** (sapphire/teal stylized monitor thumbnails showing live route, resolution spec, and status pill) paired with a unified **translucent glass topbar** (`내 PC` / `새 연결` / `안내` pills + `세부 설정`).
+  - **Windows parity**: Remove the 204px legacy left sidebar completely on Windows; use the same unified top stage bar + hero display stage + balanced 2-column Fluent 2 capability cards (`파일`, `화질`, `네트워크`) so the entire 1040×740 viewport fits cleanly without scrollbar clutter.
+  - **Palette tokens**: Light canvas `#ECEFF3` / card `#FFFFFF` / sub-surface `#F1F5F9` / ink `#0F172A` / muted `#5B6778` / accent `#0F766E`; Dark canvas `#161A21` / card `#1D222B` / sub-surface `#141820` / ink `#F1F5F9` / muted `#94A3B8` / accent `#2DD4BF`.
+- **Command Hub (C — macOS Menu Bar & Windows System Tray)**:
+  - **macOS `MenuBarExtra(.window)`**: Compact 340pt floating Command Hub with instant PC search, 1-click miniature-thumbnail PC rows, and Control Center tactile bento toggle tiles (`잠자기 자동 복구`, `+ 새 PC 연결`, or `지금 다시 시도`/`연결 종료` when active).
+  - **Windows `HostTrayFlyout`**: Borderless Windows 11 Quick-Settings-style flyout anchored above the taskbar with status header, 1-click start/stop, active 8-digit code display, and 2×2 quick action tiles (`파일 공유`, `재생 소리`, `등록한 Mac`, `창 열기`).
+- **Non-negotiable Do's & Don'ts**:
+  - Preserve all mandatory security disclosures (Windows 8-digit 1-Mac/2-min scope, legacy SHA-256 fingerprint + unverified name cue, certificate mismatch/reset warnings, always-accessible Stop/Disconnect).
+  - Keep `NativeDesktop` sibling view identity stable across fullscreen transitions, keep `SecureField` count invariant on macOS number stage, and preserve `MonitorGeometry` + `PreviewButtonPaintChecks` DPI-invariant rendering on Windows.
+
 ## Native.20 Hybrid Calm Studio (A) + Device Canvas (B) + Compact Hub (C) & Reconnect Resilience (2026-12-31)
 
 User-approved UI evolution replacing the static 220pt macOS sidebar with a centered **Calm Studio (A)** single-task layout, **Device Canvas (B)** Mac↔Knot↔Windows visual centerpiece on the Home and Reconnect stages, and **Compact Hub (C)** top-right macOS `MenuBarExtra(.window)` popover plus Windows `NotifyIcon` system tray quick hub.
