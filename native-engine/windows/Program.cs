@@ -137,6 +137,9 @@ namespace Knot.NativePreview
             scroll.Controls.Add(body);
 
             taskCard = new PreviewCard(scale); taskCard.Dock = DockStyle.Top; body.Controls.Add(taskCard);
+            taskCard.Content.ColumnCount = 2; taskCard.Content.RowCount = 1; taskCard.Content.ColumnStyles.Clear(); taskCard.Content.RowStyles.Clear();
+            taskCard.Content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42)); taskCard.Content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+            taskCard.Content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             illustration.Height = P(196); illustration.MinimumSize = new Size(0, P(196)); illustration.Dock = DockStyle.Fill;
             heroDetails = Column(); heroDetails.Dock = DockStyle.Top;
             stateStep = MakeLabel("01  화면 공유", 9, FontStyle.Bold); stateStep.ForeColor = PreviewStyle.Accent;
@@ -191,7 +194,7 @@ namespace Knot.NativePreview
             actions.Controls.Add(allowAudio);
             allowAudio.CheckedChanged += delegate { ApplyCurrentPresentation(); };
             heroDetails.Controls.Add(actions);
-            taskCard.Content.Controls.Add(illustration); taskCard.Content.Controls.Add(heroDetails);
+            taskCard.Content.Controls.Add(illustration, 0, 0); taskCard.Content.Controls.Add(heroDetails, 1, 0);
 
             cardsGrid = Column(); cardsGrid.Dock = DockStyle.Top; body.Controls.Add(cardsGrid);
             filesCard = new PreviewCard(scale); filesCard.Dock = DockStyle.Top;
@@ -456,49 +459,42 @@ namespace Knot.NativePreview
                     }
                     densityApplied = true;
                 }
-                compactMode = m.Compact;
-                enrollmentCode.Height = m.EnrollmentCodeHeight;
-                header.Padding = new Padding(m.HeaderPadH, m.HeaderPadTop, m.HeaderPadH, m.HeaderPadBottom);
-                body.Padding = helpBody.Padding = new Padding(m.BodyPadH, R(m.Compact ? 10 : 16), m.BodyPadH, m.BodyPadBottom);
-                taskCard.Padding = networkCard.Padding = qualityCard.Padding = filesCard.Padding = new Padding(m.CardPadding);
-                taskCard.Margin = networkCard.Margin = qualityCard.Margin = new Padding(0, 0, 0, m.CardBottomMargin);
-                foreach (Control control in helpBody.Controls)
+                body.SuspendLayout(); taskCard.Content.SuspendLayout(); heroDetails.SuspendLayout();
+                try
                 {
-                    PreviewCard card = control as PreviewCard;
-                    if (card != null) { card.Padding = new Padding(m.CardPadding); card.Margin = new Padding(0, 0, 0, m.CardBottomMargin); }
+                    compactMode = m.Compact; enrollmentCode.Height = m.EnrollmentCodeHeight;
+                    header.Padding = new Padding(m.HeaderPadH, m.HeaderPadTop, m.HeaderPadH, m.HeaderPadBottom);
+                    body.Padding = helpBody.Padding = new Padding(m.BodyPadH, R(m.Compact ? 10 : 16), m.BodyPadH, m.BodyPadBottom);
+                    taskCard.Padding = networkCard.Padding = qualityCard.Padding = filesCard.Padding = new Padding(m.CardPadding);
+                    taskCard.Margin = networkCard.Margin = qualityCard.Margin = new Padding(0, 0, 0, m.CardBottomMargin);
+                    foreach (Control control in helpBody.Controls) { PreviewCard card = control as PreviewCard; if (card != null) { card.Padding = new Padding(m.CardPadding); card.Margin = new Padding(0, 0, 0, m.CardBottomMargin); } }
+                    SetViewVisible(illustration, m.ShowIllustration); SetViewVisible(stateStep, m.ShowStateStep);
+                    SetViewVisible(stateTitle, m.ShowStateTitle); SetViewVisible(stateDescription, m.ShowStateDescription);
+                    if (!heroSplitApplied || heroSplitMode != m.ShowIllustration)
+                    {
+                        illustration.Height = m.ShowIllustration ? R(196) : 0; illustration.MinimumSize = m.ShowIllustration ? new Size(0, R(196)) : Size.Empty;
+                        illustration.Margin = m.ShowIllustration ? new Padding(0, 0, R(22), 0) : Padding.Empty;
+                        taskCard.Content.ColumnStyles[0] = m.ShowIllustration ? new ColumnStyle(SizeType.Percent, 42) : new ColumnStyle(SizeType.Absolute, 0);
+                        taskCard.Content.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, m.ShowIllustration ? 58 : 100);
+                        heroSplitMode = m.ShowIllustration; heroSplitApplied = true;
+                    }
+                    stateTitle.Margin = new Padding(0, 0, 0, m.StateTitleBottomMargin); stateDescription.Margin = new Padding(0, 0, 0, m.StateDescriptionBottomMargin);
+                    hostIdentity.Margin = new Padding(0, 0, 0, m.IdentityBottomMargin); numberLifetime.Margin = new Padding(0, 0, 0, m.IdentityBottomMargin);
+                    requestName.Margin = new Padding(0, 0, 0, R(4)); requestAddress.Margin = new Padding(0, 0, 0, R(6));
+                    SetViewVisible(requestWarning, m.ShowRequestWarning); trustPanel.Margin = new Padding(0, 0, 0, m.TrustPanelBottomMargin);
+                    SetViewVisible(networkCard, m.ShowNetworkCard); SetViewVisible(privacy, m.ShowPrivacy);
+                    bool wantRight = (localVisibility.ContainsKey(qualityCard) ? localVisibility[qualityCard] : qualityCard.Visible) || m.ShowNetworkCard;
+                    bool wantFiles = localVisibility.ContainsKey(filesCard) ? localVisibility[filesCard] : filesCard.Visible;
+                    bool useTwoColumns = m.ShowTwoColumnCards && wantFiles && wantRight; SetViewVisible(rightStack, wantRight);
+                    if (!twoColumnApplied || twoColumnMode != useTwoColumns)
+                    {
+                        FluentSplitLayout.Configure(cardsGrid, useTwoColumns, 50f, filesCard, rightStack, new Padding(0, 0, useTwoColumns ? R(7) : 0, m.CardBottomMargin), useTwoColumns ? new Padding(R(7), 0, 0, 0) : Padding.Empty, false);
+                        twoColumnMode = useTwoColumns; twoColumnApplied = true;
+                    }
+                    stop.MinimumSize = new Size(0, m.ActionMinHeight); stop.Padding = new Padding(m.ActionPadH, m.ActionPadV, m.ActionPadH, m.ActionPadV);
+                    footer.Padding = new Padding(m.FooterPadH, m.FooterPadV, m.FooterPadH, m.FooterPadV); status.Margin = new Padding(0, R(2), m.StatusRightMargin, 0);
                 }
-                SetViewVisible(illustration, m.ShowIllustration); SetViewVisible(stateStep, m.ShowStateStep);
-                SetViewVisible(stateTitle, m.ShowStateTitle); SetViewVisible(stateDescription, m.ShowStateDescription);
-                if (!heroSplitApplied || heroSplitMode != m.ShowIllustration)
-                {
-                    illustration.Height = R(196); illustration.MinimumSize = new Size(0, R(196));
-                    FluentSplitLayout.Configure(taskCard.Content, m.ShowIllustration, 42f, illustration, heroDetails,
-                        m.ShowIllustration ? new Padding(0, 0, R(22), 0) : Padding.Empty, Padding.Empty, true);
-                    heroSplitMode = m.ShowIllustration; heroSplitApplied = true;
-                }
-                stateTitle.Margin = new Padding(0, 0, 0, m.StateTitleBottomMargin);
-                stateDescription.Margin = new Padding(0, 0, 0, m.StateDescriptionBottomMargin);
-                hostIdentity.Margin = new Padding(0, 0, 0, m.IdentityBottomMargin);
-                numberLifetime.Margin = new Padding(0, 0, 0, m.IdentityBottomMargin);
-                requestName.Margin = new Padding(0, 0, 0, R(4)); requestAddress.Margin = new Padding(0, 0, 0, R(6));
-                SetViewVisible(requestWarning, m.ShowRequestWarning);
-                trustPanel.Margin = new Padding(0, 0, 0, m.TrustPanelBottomMargin);
-                SetViewVisible(networkCard, m.ShowNetworkCard); SetViewVisible(privacy, m.ShowPrivacy);
-                bool wantRight = (localVisibility.ContainsKey(qualityCard) ? localVisibility[qualityCard] : qualityCard.Visible) || m.ShowNetworkCard;
-                bool wantFiles = localVisibility.ContainsKey(filesCard) ? localVisibility[filesCard] : filesCard.Visible;
-                bool useTwoColumns = m.ShowTwoColumnCards && wantFiles && wantRight;
-                SetViewVisible(rightStack, wantRight);
-                if (!twoColumnApplied || twoColumnMode != useTwoColumns)
-                {
-                    FluentSplitLayout.Configure(cardsGrid, useTwoColumns, 50f, filesCard, rightStack,
-                        new Padding(0, 0, useTwoColumns ? R(7) : 0, m.CardBottomMargin),
-                        useTwoColumns ? new Padding(R(7), 0, 0, 0) : Padding.Empty, false);
-                    twoColumnMode = useTwoColumns; twoColumnApplied = true;
-                }
-                stop.MinimumSize = new Size(0, m.ActionMinHeight);
-                stop.Padding = new Padding(m.ActionPadH, m.ActionPadV, m.ActionPadH, m.ActionPadV);
-                footer.Padding = new Padding(m.FooterPadH, m.FooterPadV, m.FooterPadH, m.FooterPadV);
-                status.Margin = new Padding(0, R(2), m.StatusRightMargin, 0);
+                finally { heroDetails.ResumeLayout(false); taskCard.Content.ResumeLayout(false); body.ResumeLayout(false); }
                 TraceFixture("responsive-before-shell"); main.PerformLayout(); TraceFixture("responsive-after-shell");
                 header.PerformLayout(); TraceFixture("responsive-after-header"); UpdateWrapWidths(); TraceFixture("responsive-after-wrap");
                 if (!helpVisible) trustPanel.SetMetrics(m.TrustTitleGap, m.TrustMinPinHeight, m.TrustPadding);
@@ -594,7 +590,7 @@ namespace Knot.NativePreview
             SetViewVisible(filesCard, text.Idle || view.Phase == HostViewPhase.Sharing);
             if (status.Text != view.Status) status.Text = view.Status;
             if (trayIcon != null) trayIcon.UpdateState(view.Phase, view.RunPresent, rawCode, allowFiles.Checked, allowAudio.Checked);
-            ApplyResponsiveLayout(); UpdateWrapWidths();
+            ApplyResponsiveLayout();
         }
         internal void SetFixturePresentation(HostViewSnapshot snapshot, bool showHelp)
         {
