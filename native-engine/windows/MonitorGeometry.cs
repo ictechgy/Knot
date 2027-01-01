@@ -49,6 +49,7 @@ namespace Knot.NativePreview
     {
         private readonly float layoutScale;
         private bool hovered;
+        private string cachedText; private Font cachedFont; private Size cachedSize;
 
         internal FluentToggleSwitch(float scale)
         {
@@ -59,16 +60,17 @@ namespace Knot.NativePreview
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
-        private float EffectiveScale { get { return Math.Max(layoutScale, Font != null ? Font.SizeInPoints / 9.5f : 1f); } }
-
         public override Size GetPreferredSize(Size proposedSize)
         {
+            if (cachedText == Text && ReferenceEquals(cachedFont, Font) && cachedSize.Width > 0) return cachedSize;
             float s = layoutScale;
             int trackW = (int)Math.Round(38 * s);
             int trackH = (int)Math.Round(20 * s);
             int gap = (int)Math.Round(10 * s);
             Size text = TextRenderer.MeasureText(Text.Length == 0 ? " " : Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-            return new Size(trackW + gap + text.Width + (int)Math.Round(6 * s), Math.Max(trackH, text.Height) + (int)Math.Round(6 * s));
+            cachedText = Text; cachedFont = Font;
+            cachedSize = new Size(trackW + gap + text.Width + (int)Math.Round(6 * s), Math.Max(trackH, text.Height) + (int)Math.Round(6 * s));
+            return cachedSize;
         }
 
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -144,11 +146,11 @@ namespace Knot.NativePreview
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if (m.Msg == 0x000F)
+            if (m.Msg == 0x000F && Visible && IsHandleCreated)
             {
                 using (Graphics g = Graphics.FromHwnd(Handle)) PaintChrome(g);
             }
-            else if ((m.Msg == 0x0317 || m.Msg == 0x0318) && m.WParam != IntPtr.Zero)
+            else if (m.Msg == 0x0317 && m.WParam != IntPtr.Zero)
             {
                 using (Graphics g = Graphics.FromHdc(m.WParam)) PaintChrome(g);
             }
@@ -193,6 +195,7 @@ namespace Knot.NativePreview
         private readonly float layoutScale;
         internal Color PillBackground = PreviewStyle.Rail;
         internal Color DotColor = PreviewStyle.Muted;
+        private string cachedText; private Font cachedFont; private Size cachedSize;
 
         internal FluentStatusPill(float scale)
         {
@@ -205,8 +208,12 @@ namespace Knot.NativePreview
 
         public override Size GetPreferredSize(Size proposedSize)
         {
-            Size text = TextRenderer.MeasureText(CleanText.Length == 0 ? " " : CleanText, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-            return new Size(text.Width + (int)Math.Round(30 * layoutScale), text.Height + (int)Math.Round(10 * layoutScale));
+            string clean = CleanText;
+            if (cachedText == clean && ReferenceEquals(cachedFont, Font) && cachedSize.Width > 0) return cachedSize;
+            Size text = TextRenderer.MeasureText(clean.Length == 0 ? " " : clean, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            cachedText = clean; cachedFont = Font;
+            cachedSize = new Size(text.Width + (int)Math.Round(30 * layoutScale), text.Height + (int)Math.Round(10 * layoutScale));
+            return cachedSize;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -237,7 +244,7 @@ namespace Knot.NativePreview
             layoutScale = scale > 0f ? scale : 1f;
             AutoSize = true; WrapContents = false;
             BackColor = PreviewStyle.Rail;
-            Padding = new Padding((int)Math.Round(4 * layoutScale));
+            Padding = new Padding((int)Math.Round(3 * layoutScale));
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         }
 

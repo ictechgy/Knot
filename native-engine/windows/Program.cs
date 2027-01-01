@@ -60,7 +60,7 @@ namespace Knot.NativePreview
         private readonly FluentStatusPill badge;
         private readonly Label stateStep, stateTitle, stateDescription, hostIdentity, numberLifetime, requestName, requestAddress, requestWarning, networkValue, privacy, trustTitle;
         private readonly Panel scroll = new Panel();
-        private readonly TableLayoutPanel body, helpBody, networkSettings, header, heroSplit, heroDetails, cardsGrid, rightStack;
+        private readonly TableLayoutPanel body, helpBody, networkSettings, header, heroDetails, cardsGrid, rightStack;
         private readonly FlowLayoutPanel actions;
         private readonly PreviewCard taskCard, networkCard, qualityCard, filesCard;
         private readonly Panel main, footer;
@@ -137,7 +137,6 @@ namespace Knot.NativePreview
             scroll.Controls.Add(body);
 
             taskCard = new PreviewCard(scale); taskCard.Dock = DockStyle.Top; body.Controls.Add(taskCard);
-            heroSplit = Column(); heroSplit.Dock = DockStyle.Top; taskCard.Content.Controls.Add(heroSplit);
             illustration.Height = P(196); illustration.MinimumSize = new Size(0, P(196)); illustration.Dock = DockStyle.Fill;
             heroDetails = Column(); heroDetails.Dock = DockStyle.Top;
             stateStep = MakeLabel("01  화면 공유", 9, FontStyle.Bold); stateStep.ForeColor = PreviewStyle.Accent;
@@ -192,7 +191,7 @@ namespace Knot.NativePreview
             actions.Controls.Add(allowAudio);
             allowAudio.CheckedChanged += delegate { ApplyCurrentPresentation(); };
             heroDetails.Controls.Add(actions);
-            heroSplit.Controls.Add(illustration); heroSplit.Controls.Add(heroDetails);
+            taskCard.Content.Controls.Add(illustration); taskCard.Content.Controls.Add(heroDetails);
 
             cardsGrid = Column(); cardsGrid.Dock = DockStyle.Top; body.Controls.Add(cardsGrid);
             filesCard = new PreviewCard(scale); filesCard.Dock = DockStyle.Top;
@@ -473,7 +472,7 @@ namespace Knot.NativePreview
                 if (!heroSplitApplied || heroSplitMode != m.ShowIllustration)
                 {
                     illustration.Height = R(196); illustration.MinimumSize = new Size(0, R(196));
-                    FluentSplitLayout.Configure(heroSplit, m.ShowIllustration, 42f, illustration, heroDetails,
+                    FluentSplitLayout.Configure(taskCard.Content, m.ShowIllustration, 42f, illustration, heroDetails,
                         m.ShowIllustration ? new Padding(0, 0, R(22), 0) : Padding.Empty, Padding.Empty, true);
                     heroSplitMode = m.ShowIllustration; heroSplitApplied = true;
                 }
@@ -500,7 +499,7 @@ namespace Knot.NativePreview
                 stop.Padding = new Padding(m.ActionPadH, m.ActionPadV, m.ActionPadH, m.ActionPadV);
                 footer.Padding = new Padding(m.FooterPadH, m.FooterPadV, m.FooterPadH, m.FooterPadV);
                 status.Margin = new Padding(0, R(2), m.StatusRightMargin, 0);
-                TraceFixture("responsive-before-shell"); main.PerformLayout(); heroSplit.PerformLayout(); cardsGrid.PerformLayout(); TraceFixture("responsive-after-shell");
+                TraceFixture("responsive-before-shell"); main.PerformLayout(); TraceFixture("responsive-after-shell");
                 header.PerformLayout(); TraceFixture("responsive-after-header"); UpdateWrapWidths(); TraceFixture("responsive-after-wrap");
                 if (!helpVisible) trustPanel.SetMetrics(m.TrustTitleGap, m.TrustMinPinHeight, m.TrustPadding);
                 TraceFixture("responsive-after-trust");
