@@ -11,6 +11,9 @@ namespace Knot.NativePreview
     internal sealed class HostCapabilities
     {
         internal const int WireVersion = 1;
+        private static readonly string[] AllowedOS = new string[] { "windows", "macos" };
+        private static readonly string[] AllowedCodecs = new string[] { "h264", "hevc" };
+        private static readonly string[] AllowedPointerModes = new string[] { "absolute", "relative", "touch" };
         internal static readonly HostCapabilities WindowsDefault =
             new HostCapabilities("windows", "h264", "absolute");
 
@@ -27,10 +30,6 @@ namespace Knot.NativePreview
             HostCodecs = hostCodecs;
             PointerModes = pointerModes;
         }
-
-        private static readonly string[] AllowedOS = new string[] { "windows", "macos" };
-        private static readonly string[] AllowedCodecs = new string[] { "h264", "hevc" };
-        private static readonly string[] AllowedPointerModes = new string[] { "absolute", "relative", "touch" };
 
         private static void ValidateOS(string value)
         {
