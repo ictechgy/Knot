@@ -8,23 +8,23 @@ import SwiftUI
 enum NativeStyle {
     static let canvas = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.059, green: 0.067, blue: 0.090, alpha: 1) // #0F1117
-            : NSColor(red: 0.961, green: 0.965, blue: 0.976, alpha: 1) // #F5F6F9
+            ? NSColor(red: 0.059, green: 0.063, blue: 0.075, alpha: 1) // #0F1013 Graphite Shadow
+            : NSColor(red: 0.957, green: 0.961, blue: 0.969, alpha: 1) // #F4F5F7 Studio Light
     })
     static let surface = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.090, green: 0.102, blue: 0.137, alpha: 1) // #171A23
+            ? NSColor(red: 0.094, green: 0.102, blue: 0.122, alpha: 1) // #181A1F
             : NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)       // #FFFFFF
     })
     static let subSurface = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.067, green: 0.078, blue: 0.110, alpha: 1) // #11141C
-            : NSColor(red: 0.933, green: 0.945, blue: 0.969, alpha: 1) // #EEF1F7
+            ? NSColor(red: 0.078, green: 0.082, blue: 0.102, alpha: 1) // #14151A
+            : NSColor(red: 0.918, green: 0.925, blue: 0.937, alpha: 1) // #EAECEF
     })
     static let rail = subSurface
     static let ink = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.969, green: 0.976, blue: 0.992, alpha: 1) // #F7F9FD
+            ? NSColor(red: 0.957, green: 0.961, blue: 0.969, alpha: 1) // #F4F5F7
             : NSColor(red: 0.067, green: 0.075, blue: 0.094, alpha: 1) // #111318
     })
     static let primaryFill = ink
@@ -35,8 +35,8 @@ enum NativeStyle {
     })
     static let teal = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 1) // #60A5FA Electric Sky-Cobalt
-            : NSColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1) // #2563EB Electric Studio Cobalt
+            ? NSColor(red: 1.000, green: 0.416, blue: 0.239, alpha: 1) // #FF6A3D Luminous Vermilion
+            : NSColor(red: 0.824, green: 0.188, blue: 0.047, alpha: 1) // #D2300C Deep Vermilion
     })
     static let border = Color(nsColor: .separatorColor).opacity(0.42)
     static let blue = teal
@@ -133,13 +133,13 @@ struct NativeScreenThumbView: View {
     private var gradientColors: [Color] {
         switch style {
         case .sapphire:
-            return [Color(red: 0.145, green: 0.388, blue: 0.922), Color(red: 0.118, green: 0.161, blue: 0.380), Color(red: 0.059, green: 0.075, blue: 0.145)]
+            return [Color(red: 0.290, green: 0.145, blue: 0.125), Color(red: 0.145, green: 0.149, blue: 0.180), Color(red: 0.059, green: 0.063, blue: 0.075)]
         case .studioTeal:
-            return [Color(red: 0.310, green: 0.275, blue: 0.898), Color(red: 0.173, green: 0.145, blue: 0.420), Color(red: 0.067, green: 0.075, blue: 0.145)]
+            return [Color(red: 0.200, green: 0.212, blue: 0.251), Color(red: 0.118, green: 0.125, blue: 0.153), Color(red: 0.059, green: 0.063, blue: 0.075)]
         case .reconnecting:
-            return [Color(red: 0.58, green: 0.36, blue: 0.12), Color(red: 0.24, green: 0.16, blue: 0.09), Color(red: 0.09, green: 0.09, blue: 0.12)]
+            return [Color(red: 0.560, green: 0.310, blue: 0.110), Color(red: 0.220, green: 0.145, blue: 0.085), Color(red: 0.075, green: 0.075, blue: 0.090)]
         case .neutral:
-            return [Color(red: 0.20, green: 0.24, blue: 0.32), Color(red: 0.11, green: 0.13, blue: 0.18)]
+            return [Color(red: 0.176, green: 0.184, blue: 0.216), Color(red: 0.078, green: 0.082, blue: 0.098)]
         }
     }
 
@@ -148,7 +148,7 @@ struct NativeScreenThumbView: View {
             LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
             // Soft desktop wallpaper bloom
             Ellipse()
-                .fill(Color.white.opacity(style == .neutral ? 0.05 : 0.16))
+                .fill((style == .sapphire ? Color(red: 1.0, green: 0.36, blue: 0.18) : Color.white).opacity(style == .neutral ? 0.05 : style == .sapphire ? 0.26 : 0.14))
                 .frame(width: compact ? 64 : 200, height: compact ? 36 : 110)
                 .blur(radius: compact ? 10 : 28)
                 .offset(x: compact ? 12 : 40, y: compact ? -6 : -18)

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Source geometry for Knot's interlocking twin-link studio mark. No app, UI or user data is opened.
+// Source geometry for Knot's single-loop vermilion ribbon mark (Concept A). No app, UI or user data is opened.
 import Foundation
 import CoreGraphics
 import ImageIO
 
-guard CommandLine.arguments.count == 2 else { fatalError("Expected an output directory") }
+guard CommandLine.arguments.count == 2 || (CommandLine.arguments.count == 3 && CommandLine.arguments[2] == "--small") else {
+    fatalError("Expected an output directory and optional --small flag")
+}
 let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let smallOptical = CommandLine.arguments.count == 3
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
 let size = 1024
-let canvas = CGRect(x: 0, y: 0, width: size, height: size)
 guard let space = CGColorSpace(name: CGColorSpace.sRGB),
       let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
                           bytesPerRow: size * 4, space: space,
@@ -20,9 +22,65 @@ guard let space = CGColorSpace(name: CGColorSpace.sRGB),
 func rgba(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
 }
+func grad(_ colors: [CGColor], _ locs: [CGFloat]) -> CGGradient {
+    CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locs)!
+}
 
-func linearGradient(_ colors: [CGColor], _ locations: [CGFloat]) -> CGGradient {
-    CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locations)!
+// Apple continuous superellipse squircle (1024x1024)
+func makeTilePath() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: CGPoint(x: 351.6, y: 0))
+    p.addLine(to: CGPoint(x: 672.4, y: 0))
+    p.addCurve(to: CGPoint(x: 878.8, y: 17.2), control1: CGPoint(x: 773.6, y: 0), control2: CGPoint(x: 824.3, y: 0))
+    p.addCurve(to: CGPoint(x: 1006.8, y: 145.2), control1: CGPoint(x: 938.3, y: 38.9), control2: CGPoint(x: 985.1, y: 85.7))
+    p.addCurve(to: CGPoint(x: 1024, y: 351.6), control1: CGPoint(x: 1024, y: 199.7), control2: CGPoint(x: 1024, y: 250.4))
+    p.addLine(to: CGPoint(x: 1024, y: 672.4))
+    p.addCurve(to: CGPoint(x: 1006.8, y: 878.8), control1: CGPoint(x: 1024, y: 773.6), control2: CGPoint(x: 1024, y: 824.3))
+    p.addCurve(to: CGPoint(x: 878.8, y: 1006.8), control1: CGPoint(x: 985.1, y: 938.3), control2: CGPoint(x: 938.3, y: 985.1))
+    p.addCurve(to: CGPoint(x: 672.4, y: 1024), control1: CGPoint(x: 824.3, y: 1024), control2: CGPoint(x: 773.6, y: 1024))
+    p.addLine(to: CGPoint(x: 351.6, y: 1024))
+    p.addCurve(to: CGPoint(x: 145.2, y: 1006.8), control1: CGPoint(x: 250.4, y: 1024), control2: CGPoint(x: 199.7, y: 1024))
+    p.addCurve(to: CGPoint(x: 17.2, y: 878.8), control1: CGPoint(x: 85.7, y: 985.1), control2: CGPoint(x: 38.9, y: 938.3))
+    p.addCurve(to: CGPoint(x: 0, y: 672.4), control1: CGPoint(x: 0, y: 824.3), control2: CGPoint(x: 0, y: 773.6))
+    p.addLine(to: CGPoint(x: 0, y: 351.6))
+    p.addCurve(to: CGPoint(x: 17.2, y: 145.2), control1: CGPoint(x: 0, y: 250.4), control2: CGPoint(x: 0, y: 199.7))
+    p.addCurve(to: CGPoint(x: 145.2, y: 17.2), control1: CGPoint(x: 38.9, y: 85.7), control2: CGPoint(x: 85.7, y: 38.9))
+    p.addCurve(to: CGPoint(x: 351.6, y: 0), control1: CGPoint(x: 199.7, y: 0), control2: CGPoint(x: 250.4, y: 0))
+    p.closeSubpath()
+    return p
+}
+
+func makeStrand1() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: CGPoint(x: -90, y: 748))
+    p.addCurve(to: CGPoint(x: 706, y: 424), control1: CGPoint(x: 300, y: 748), control2: CGPoint(x: 706, y: 690))
+    return p
+}
+
+func makeArch() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: CGPoint(x: 706, y: 436))
+    p.addLine(to: CGPoint(x: 706, y: 424))
+    p.addArc(center: CGPoint(x: 512, y: 424), radius: 194, startAngle: 0, endAngle: .pi, clockwise: true)
+    p.addLine(to: CGPoint(x: 318, y: 436))
+    return p
+}
+
+func makeStrand2() -> CGPath {
+    let p = CGMutablePath()
+    p.move(to: CGPoint(x: 318, y: 424))
+    p.addCurve(to: CGPoint(x: 1114, y: 748), control1: CGPoint(x: 318, y: 690), control2: CGPoint(x: 724, y: 748))
+    return p
+}
+
+func strokeGrad(_ path: CGPath, width: CGFloat, _ g: CGGradient, start: CGPoint, end: CGPoint, clipRect: CGRect? = nil) {
+    ctx.saveGState()
+    if let clipRect { ctx.clip(to: clipRect) }
+    let stroked = path.copy(strokingWithWidth: width, lineCap: .butt, lineJoin: .miter, miterLimit: 10)
+    ctx.addPath(stroked)
+    ctx.clip()
+    ctx.drawLinearGradient(g, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    ctx.restoreGState()
 }
 
 ctx.translateBy(x: 0, y: CGFloat(size))
@@ -30,138 +88,84 @@ ctx.scaleBy(x: 1, y: -1)
 ctx.setAllowsAntialiasing(true)
 ctx.setShouldAntialias(true)
 
-// 1. Deep obsidian-sapphire squircle tile with studio lighting bloom & specular glass rim
-let tile = CGPath(roundedRect: canvas, cornerWidth: 232, cornerHeight: 232, transform: nil)
+let tile = makeTilePath()
+let ka0 = grad([rgba(45, 47, 55), rgba(15, 16, 19)], [0, 1])
+let ka1 = grad([rgba(255, 90, 46), rgba(242, 64, 26), rgba(201, 35, 15)], [0, 0.45, 1])
+let ka2 = grad([rgba(201, 35, 15), rgba(224, 55, 26), rgba(255, 90, 46), rgba(255, 147, 106), rgba(255, 184, 148)], [0, 0.28, 0.55, 0.80, 1])
+let ka3 = grad([rgba(255, 184, 148), rgba(255, 111, 62), rgba(255, 74, 31)], [0, 0.5, 1])
+let ka4 = grad([rgba(74, 8, 3, 0), rgba(74, 8, 3, 0.72)], [0, 1])
+let ka5 = grad([rgba(74, 8, 3, 0), rgba(74, 8, 3, 0.72)], [0, 1])
+let krw = grad([rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.16)], [0, 0.4, 1])
+
+// 1. Graphite tile fill + clip
 ctx.saveGState()
 ctx.addPath(tile)
 ctx.clip()
+ctx.drawLinearGradient(ka0, start: CGPoint(x: 200, y: 0), end: CGPoint(x: 700, y: 1024), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
 
-let bgGrad = linearGradient([rgba(11, 13, 20), rgba(18, 24, 42), rgba(13, 17, 30)], [0, 0.55, 1])
-ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 160, y: 0), end: CGPoint(x: 860, y: 1024), options: [])
+// 2. Sculptural single-loop vermilion ribbon
+let w: CGFloat = smallOptical ? 176 : 164
+let s1 = makeStrand1()
+let arch = makeArch()
+let s2 = makeStrand2()
 
-let topBloom = linearGradient([rgba(59, 130, 246, 0.34), rgba(59, 130, 246, 0)], [0, 1])
-ctx.drawRadialGradient(topBloom, startCenter: CGPoint(x: 220, y: 180), startRadius: 0,
-                       endCenter: CGPoint(x: 220, y: 180), endRadius: 640, options: [])
-
-let tealBloom = linearGradient([rgba(99, 102, 241, 0.38), rgba(99, 102, 241, 0)], [0, 1])
-ctx.drawRadialGradient(tealBloom, startCenter: CGPoint(x: 820, y: 850), startRadius: 0,
-                       endCenter: CGPoint(x: 820, y: 850), endRadius: 620, options: [])
-
-// Subtle crisp inner glass rim
-let rimRect = canvas.insetBy(dx: 5, dy: 5)
-let rimPath = CGPath(roundedRect: rimRect, cornerWidth: 227, cornerHeight: 227, transform: nil)
-ctx.addPath(rimPath)
-ctx.setStrokeColor(rgba(255, 255, 255, 0.14))
-ctx.setLineWidth(10)
-ctx.strokePath()
-ctx.restoreGState()
-
-// 2. Sculptural interlocking twin-display frames (crisp white-silver + luminous cyan-teal)
-// Left-top frame (Mac) and right-bottom frame (Windows) interlock smoothly with true 3D crossing shadow.
-let frameA = CGPath(roundedRect: CGRect(x: 200, y: 214, width: 410, height: 360), cornerWidth: 108, cornerHeight: 108, transform: nil)
-let frameB = CGPath(roundedRect: CGRect(x: 414, y: 450, width: 410, height: 360), cornerWidth: 108, cornerHeight: 108, transform: nil)
-let strokeW: CGFloat = 80
-
-func strokeFrameWithGradient(_ path: CGPath, _ grad: CGGradient, start: CGPoint, end: CGPoint, shadow: Bool) {
+strokeGrad(s1, width: w, ka1, start: CGPoint(x: 0, y: 748), end: CGPoint(x: 624, y: 560))
+if !smallOptical {
+    strokeGrad(s1, width: w, ka4, start: CGPoint(x: 330, y: 650), end: CGPoint(x: 520, y: 735), clipRect: CGRect(x: -90, y: 400, width: 602, height: 500))
+    strokeGrad(s1, width: w, ka5, start: CGPoint(x: 690, y: 520), end: CGPoint(x: 560, y: 650), clipRect: CGRect(x: 512, y: 400, width: 400, height: 500))
+}
+strokeGrad(arch, width: w, ka2, start: CGPoint(x: 640, y: 424), end: CGPoint(x: 384, y: 424))
+if smallOptical {
     ctx.saveGState()
-    if shadow {
-        ctx.setShadow(offset: CGSize(width: 0, height: 18), blur: 36, color: rgba(4, 10, 22, 0.52))
-    }
-    let stroked = path.copy(strokingWithWidth: strokeW, lineCap: .round, lineJoin: .round, miterLimit: 10)
-    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-    ctx.addPath(stroked)
-    ctx.clip()
-    ctx.drawLinearGradient(grad, start: start, end: end, options: [])
-    ctx.endTransparencyLayer()
+    ctx.addPath(s2)
+    ctx.setStrokeColor(rgba(22, 23, 27))
+    ctx.setLineWidth(246)
+    ctx.strokePath()
     ctx.restoreGState()
 }
+strokeGrad(s2, width: w, ka3, start: CGPoint(x: 400, y: 424), end: CGPoint(x: 780, y: 800))
 
-let whiteGrad = linearGradient([rgba(255, 255, 255), rgba(235, 240, 248), rgba(203, 213, 232)], [0, 0.62, 1])
-let tealGrad = linearGradient([rgba(96, 165, 250), rgba(59, 130, 246), rgba(99, 102, 241)], [0, 0.50, 1])
-
-// Soft center ambient link glow behind intersection
-ctx.saveGState()
-ctx.addPath(tile)
-ctx.clip()
-let coreGlow = linearGradient([rgba(96, 165, 250, 0.26), rgba(96, 165, 250, 0)], [0, 1])
-ctx.drawRadialGradient(coreGlow, startCenter: CGPoint(x: 512, y: 512), startRadius: 0,
-                       endCenter: CGPoint(x: 512, y: 512), endRadius: 240, options: [])
+// 3. Specular inner glass rim clipped to squircle
+strokeGrad(tile, width: smallOptical ? 40 : 12, krw, start: CGPoint(x: 512, y: 0), end: CGPoint(x: 512, y: 1024))
 ctx.restoreGState()
 
-// Pass 1: Draw full Mac frame (white-silver)
-strokeFrameWithGradient(frameA, whiteGrad, start: CGPoint(x: 200, y: 214), end: CGPoint(x: 610, y: 574), shadow: true)
-
-// Pass 2: Draw full Windows frame (teal-cyan) crossing over Mac frame at both intersections
-strokeFrameWithGradient(frameB, tealGrad, start: CGPoint(x: 414, y: 450), end: CGPoint(x: 824, y: 810), shadow: true)
-
-// Pass 3: Re-weave upper-right crossing cleanly: first cast soft shadow onto teal bar ONLY, then paint white over!
-let tealStroked = frameB.copy(strokingWithWidth: strokeW, lineCap: .round, lineJoin: .round, miterLimit: 10)
-let weaveClip = CGRect(x: 520, y: 310, width: 175, height: 220)
-ctx.saveGState()
-ctx.addRect(weaveClip)
-ctx.clip()
-ctx.addPath(tealStroked)
-ctx.clip()
-ctx.setShadow(offset: CGSize(width: 0, height: 8), blur: 22, color: rgba(4, 10, 22, 0.72))
-strokeFrameWithGradient(frameA, whiteGrad, start: CGPoint(x: 200, y: 214), end: CGPoint(x: 610, y: 574), shadow: false)
-ctx.restoreGState()
-
-ctx.saveGState()
-ctx.addRect(weaveClip)
-ctx.clip()
-strokeFrameWithGradient(frameA, whiteGrad, start: CGPoint(x: 200, y: 214), end: CGPoint(x: 610, y: 574), shadow: false)
-ctx.restoreGState()
-
+let pngName = smallOptical ? "knot-small.png" : "knot.png"
 guard let image = ctx.makeImage(),
-      let destination = CGImageDestinationCreateWithURL(output.appendingPathComponent("knot.png") as CFURL,
+      let destination = CGImageDestinationCreateWithURL(output.appendingPathComponent(pngName) as CFURL,
                                                         "public.png" as CFString, 1, nil) else {
     fatalError("Could not create the PNG destination")
 }
 CGImageDestinationAddImage(destination, image, nil)
 guard CGImageDestinationFinalize(destination) else { fatalError("Could not write the PNG") }
 
-let svg = """
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
-  <title id="title">Knot</title>
-  <desc id="description">Two interlocking frosted-white and electric-cobalt rounded display frames on a deep obsidian-indigo tile.</desc>
-  <defs>
-    <linearGradient id="bg" x1="16%" y1="0%" x2="84%" y2="100%">
-      <stop offset="0%" stop-color="#0b0d14"/>
-      <stop offset="55%" stop-color="#12182a"/>
-      <stop offset="100%" stop-color="#0d111e"/>
-    </linearGradient>
-    <radialGradient id="topBloom" cx="22%" cy="18%" r="62%">
-      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="tealBloom" cx="80%" cy="83%" r="60%">
-      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="whiteFrame" x1="200" y1="214" x2="610" y2="574" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="62%" stop-color="#ebf0f8"/>
-      <stop offset="100%" stop-color="#cbd5e8"/>
-    </linearGradient>
-    <linearGradient id="tealFrame" x1="414" y1="450" x2="824" y2="810" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="50%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#6366f1"/>
-    </linearGradient>
-    <clipPath id="weave">
-      <rect x="500" y="340" width="220" height="220"/>
-    </clipPath>
-    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#040a16" flood-opacity="0.55"/>
-    </filter>
-  </defs>
-  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
-  <rect width="1024" height="1024" rx="232" fill="url(#topBloom)"/>
-  <rect width="1024" height="1024" rx="232" fill="url(#tealBloom)"/>
-  <rect x="5" y="5" width="1014" height="1014" rx="227" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="10"/>
-  <rect x="200" y="214" width="410" height="360" rx="108" fill="none" stroke="url(#whiteFrame)" stroke-width="80" stroke-linejoin="round" filter="url(#drop)"/>
-  <rect x="414" y="450" width="410" height="360" rx="108" fill="none" stroke="url(#tealFrame)" stroke-width="80" stroke-linejoin="round" filter="url(#drop)"/>
-  <rect x="200" y="214" width="410" height="360" rx="108" fill="none" stroke="url(#whiteFrame)" stroke-width="80" stroke-linejoin="round" clip-path="url(#weave)" filter="url(#drop)"/>
-</svg>
-"""
-try svg.write(to: output.appendingPathComponent("knot.svg"), atomically: true, encoding: .utf8)
+if !smallOptical {
+    let tileD = "M351.6 0H672.4C773.6 0 824.3 0 878.8 17.2C938.3 38.9 985.1 85.7 1006.8 145.2C1024 199.7 1024 250.4 1024 351.6V672.4C1024 773.6 1024 824.3 1006.8 878.8C985.1 938.3 938.3 985.1 878.8 1006.8C824.3 1024 773.6 1024 672.4 1024H351.6C250.4 1024 199.7 1024 145.2 1006.8C85.7 985.1 38.9 938.3 17.2 878.8C0 824.3 0 773.6 0 672.4V351.6C0 250.4 0 199.7 17.2 145.2C38.9 85.7 85.7 38.9 145.2 17.2C199.7 0 250.4 0 351.6 0Z"
+    let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+      <title id="title">Knot</title>
+      <desc id="description">A continuous vermilion ribbon forming a single sculptural knot across a deep graphite tile.</desc>
+      <defs>
+        <clipPath id="ktile"><path d="\(tileD)"/></clipPath>
+        <clipPath id="kaL"><rect x="-90" y="400" width="602" height="500"/></clipPath>
+        <clipPath id="kaR"><rect x="512" y="400" width="400" height="500"/></clipPath>
+        <linearGradient id="ka0" gradientUnits="userSpaceOnUse" x1="200" y1="0" x2="700" y2="1024"><stop offset="0" stop-color="#2d2f37"/><stop offset="1" stop-color="#0f1013"/></linearGradient>
+        <linearGradient id="ka1" gradientUnits="userSpaceOnUse" x1="0" y1="748" x2="624" y2="560"><stop offset="0" stop-color="#ff5a2e"/><stop offset="0.45" stop-color="#f2401a"/><stop offset="1" stop-color="#c9230f"/></linearGradient>
+        <linearGradient id="ka2" gradientUnits="userSpaceOnUse" x1="640" y1="424" x2="384" y2="424"><stop offset="0" stop-color="#c9230f"/><stop offset="0.28" stop-color="#e0371a"/><stop offset="0.55" stop-color="#ff5a2e"/><stop offset="0.8" stop-color="#ff936a"/><stop offset="1" stop-color="#ffb894"/></linearGradient>
+        <linearGradient id="ka3" gradientUnits="userSpaceOnUse" x1="400" y1="424" x2="780" y2="800"><stop offset="0" stop-color="#ffb894"/><stop offset="0.5" stop-color="#ff6f3e"/><stop offset="1" stop-color="#ff4a1f"/></linearGradient>
+        <linearGradient id="ka4" gradientUnits="userSpaceOnUse" x1="330" y1="650" x2="520" y2="735"><stop offset="0" stop-color="#4a0803" stop-opacity="0"/><stop offset="1" stop-color="#4a0803" stop-opacity="0.72"/></linearGradient>
+        <linearGradient id="ka5" gradientUnits="userSpaceOnUse" x1="690" y1="520" x2="560" y2="650"><stop offset="0" stop-color="#4a0803" stop-opacity="0"/><stop offset="1" stop-color="#4a0803" stop-opacity="0.72"/></linearGradient>
+        <linearGradient id="krw" gradientUnits="userSpaceOnUse" x1="512" y1="0" x2="512" y2="1024"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="0.4" stop-color="#fff" stop-opacity="0.1"/><stop offset="1" stop-color="#fff" stop-opacity="0.16"/></linearGradient>
+      </defs>
+      <path d="\(tileD)" fill="url(#ka0)"/>
+      <g clip-path="url(#ktile)" fill="none" stroke-width="164">
+        <path d="M-90 748C300 748 706 690 706 424" stroke="url(#ka1)"/>
+        <g clip-path="url(#kaL)"><path d="M-90 748C300 748 706 690 706 424" stroke="url(#ka4)"/></g>
+        <g clip-path="url(#kaR)"><path d="M-90 748C300 748 706 690 706 424" stroke="url(#ka5)"/></g>
+        <path d="M706 436V424A194 194 0 0 0 318 424V436" stroke="url(#ka2)"/>
+        <path d="M318 424C318 690 724 748 1114 748" stroke="url(#ka3)"/>
+      </g>
+      <path d="\(tileD)" fill="none" stroke="url(#krw)" stroke-width="12" clip-path="url(#ktile)"/>
+    </svg>
+    """
+    try svg.write(to: output.appendingPathComponent("knot.svg"), atomically: true, encoding: .utf8)
+}

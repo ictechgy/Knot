@@ -92,7 +92,7 @@ namespace Knot.NativePreview
             {
                 if (Checked)
                 {
-                    Color fill = Enabled ? PreviewStyle.Accent : Color.FromArgb(147, 177, 235);
+                    Color fill = Enabled ? PreviewStyle.Accent : Color.FromArgb(226, 152, 134);
                     using (Brush b = new SolidBrush(fill)) e.Graphics.FillPath(b, pill);
                 }
                 else

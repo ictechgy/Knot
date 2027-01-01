@@ -1,42 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
   <title id="title">Knot</title>
-  <desc id="description">Two interlocking frosted-white and electric-cobalt rounded display frames on a deep obsidian-indigo tile.</desc>
+  <desc id="description">A continuous vermilion ribbon forming a single sculptural knot across a deep graphite tile.</desc>
   <defs>
-    <linearGradient id="bg" x1="16%" y1="0%" x2="84%" y2="100%">
-      <stop offset="0%" stop-color="#0b0d14"/>
-      <stop offset="55%" stop-color="#12182a"/>
-      <stop offset="100%" stop-color="#0d111e"/>
-    </linearGradient>
-    <radialGradient id="topBloom" cx="22%" cy="18%" r="62%">
-      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="tealBloom" cx="80%" cy="83%" r="60%">
-      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.38"/>
-      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="whiteFrame" x1="200" y1="214" x2="610" y2="574" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="62%" stop-color="#ebf0f8"/>
-      <stop offset="100%" stop-color="#cbd5e8"/>
-    </linearGradient>
-    <linearGradient id="tealFrame" x1="414" y1="450" x2="824" y2="810" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="50%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#6366f1"/>
-    </linearGradient>
-    <clipPath id="weave">
-      <rect x="500" y="340" width="220" height="220"/>
-    </clipPath>
-    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#040a16" flood-opacity="0.55"/>
-    </filter>
+    <clipPath id="ktile"><path d="M351.6 0H672.4C773.6 0 824.3 0 878.8 17.2C938.3 38.9 985.1 85.7 1006.8 145.2C1024 199.7 1024 250.4 1024 351.6V672.4C1024 773.6 1024 824.3 1006.8 878.8C985.1 938.3 938.3 985.1 878.8 1006.8C824.3 1024 773.6 1024 672.4 1024H351.6C250.4 1024 199.7 1024 145.2 1006.8C85.7 985.1 38.9 938.3 17.2 878.8C0 824.3 0 773.6 0 672.4V351.6C0 250.4 0 199.7 17.2 145.2C38.9 85.7 85.7 38.9 145.2 17.2C199.7 0 250.4 0 351.6 0Z"/></clipPath>
+    <clipPath id="kaL"><rect x="-90" y="400" width="602" height="500"/></clipPath>
+    <clipPath id="kaR"><rect x="512" y="400" width="400" height="500"/></clipPath>
+    <linearGradient id="ka0" gradientUnits="userSpaceOnUse" x1="200" y1="0" x2="700" y2="1024"><stop offset="0" stop-color="#2d2f37"/><stop offset="1" stop-color="#0f1013"/></linearGradient>
+    <linearGradient id="ka1" gradientUnits="userSpaceOnUse" x1="0" y1="748" x2="624" y2="560"><stop offset="0" stop-color="#ff5a2e"/><stop offset="0.45" stop-color="#f2401a"/><stop offset="1" stop-color="#c9230f"/></linearGradient>
+    <linearGradient id="ka2" gradientUnits="userSpaceOnUse" x1="640" y1="424" x2="384" y2="424"><stop offset="0" stop-color="#c9230f"/><stop offset="0.28" stop-color="#e0371a"/><stop offset="0.55" stop-color="#ff5a2e"/><stop offset="0.8" stop-color="#ff936a"/><stop offset="1" stop-color="#ffb894"/></linearGradient>
+    <linearGradient id="ka3" gradientUnits="userSpaceOnUse" x1="400" y1="424" x2="780" y2="800"><stop offset="0" stop-color="#ffb894"/><stop offset="0.5" stop-color="#ff6f3e"/><stop offset="1" stop-color="#ff4a1f"/></linearGradient>
+    <linearGradient id="ka4" gradientUnits="userSpaceOnUse" x1="330" y1="650" x2="520" y2="735"><stop offset="0" stop-color="#4a0803" stop-opacity="0"/><stop offset="1" stop-color="#4a0803" stop-opacity="0.72"/></linearGradient>
+    <linearGradient id="ka5" gradientUnits="userSpaceOnUse" x1="690" y1="520" x2="560" y2="650"><stop offset="0" stop-color="#4a0803" stop-opacity="0"/><stop offset="1" stop-color="#4a0803" stop-opacity="0.72"/></linearGradient>
+    <linearGradient id="krw" gradientUnits="userSpaceOnUse" x1="512" y1="0" x2="512" y2="1024"><stop offset="0" stop-color="#fff" stop-opacity="0.34"/><stop offset="0.4" stop-color="#fff" stop-opacity="0.1"/><stop offset="1" stop-color="#fff" stop-opacity="0.16"/></linearGradient>
   </defs>
-  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
-  <rect width="1024" height="1024" rx="232" fill="url(#topBloom)"/>
-  <rect width="1024" height="1024" rx="232" fill="url(#tealBloom)"/>
-  <rect x="5" y="5" width="1014" height="1014" rx="227" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="10"/>
-  <rect x="200" y="214" width="410" height="360" rx="108" fill="none" stroke="url(#whiteFrame)" stroke-width="80" stroke-linejoin="round" filter="url(#drop)"/>
-  <rect x="414" y="450" width="410" height="360" rx="108" fill="none" stroke="url(#tealFrame)" stroke-width="80" stroke-linejoin="round" filter="url(#drop)"/>
-  <rect x="200" y="214" width="410" height="360" rx="108" fill="none" stroke="url(#whiteFrame)" stroke-width="80" stroke-linejoin="round" clip-path="url(#weave)" filter="url(#drop)"/>
+  <path d="M351.6 0H672.4C773.6 0 824.3 0 878.8 17.2C938.3 38.9 985.1 85.7 1006.8 145.2C1024 199.7 1024 250.4 1024 351.6V672.4C1024 773.6 1024 824.3 1006.8 878.8C985.1 938.3 938.3 985.1 878.8 1006.8C824.3 1024 773.6 1024 672.4 1024H351.6C250.4 1024 199.7 1024 145.2 1006.8C85.7 985.1 38.9 938.3 17.2 878.8C0 824.3 0 773.6 0 672.4V351.6C0 250.4 0 199.7 17.2 145.2C38.9 85.7 85.7 38.9 145.2 17.2C199.7 0 250.4 0 351.6 0Z" fill="url(#ka0)"/>
+  <g clip-path="url(#ktile)" fill="none" stroke-width="164">
+    <path d="M-90 748C300 748 706 690 706 424" stroke="url(#ka1)"/>
+    <g clip-path="url(#kaL)"><path d="M-90 748C300 748 706 690 706 424" stroke="url(#ka4)"/></g>
+    <g clip-path="url(#kaR)"><path d="M-90 748C300 748 706 690 706 424" stroke="url(#ka5)"/></g>
+    <path d="M706 436V424A194 194 0 0 0 318 424V436" stroke="url(#ka2)"/>
+    <path d="M318 424C318 690 724 748 1114 748" stroke="url(#ka3)"/>
+  </g>
+  <path d="M351.6 0H672.4C773.6 0 824.3 0 878.8 17.2C938.3 38.9 985.1 85.7 1006.8 145.2C1024 199.7 1024 250.4 1024 351.6V672.4C1024 773.6 1024 824.3 1006.8 878.8C985.1 938.3 938.3 985.1 878.8 1006.8C824.3 1024 773.6 1024 672.4 1024H351.6C250.4 1024 199.7 1024 145.2 1006.8C85.7 985.1 38.9 938.3 17.2 878.8C0 824.3 0 773.6 0 672.4V351.6C0 250.4 0 199.7 17.2 145.2C38.9 85.7 85.7 38.9 145.2 17.2C199.7 0 250.4 0 351.6 0Z" fill="none" stroke="url(#krw)" stroke-width="12" clip-path="url(#ktile)"/>
 </svg>

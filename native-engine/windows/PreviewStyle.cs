@@ -37,16 +37,16 @@ namespace Knot.NativePreview
 
     internal static class PreviewStyle
     {
-        // Stage Gallery (A) Fluent 2 palette: crisp cool-neutral Mica canvas, elevated white cards, electric cobalt accent.
-        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(244, 246, 249); } }
-        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(234, 238, 245); } }
+        // Stage Gallery (A) Vermilion + Graphite palette matching Concept A ribbon mark.
+        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(244, 245, 247); } }
+        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(234, 236, 239); } }
         internal static Color Surface { get { return SystemColors.Window; } }
         internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(17, 19, 24); } }
-        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(90, 101, 119); } }
-        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(225, 230, 239); } }
-        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(37, 99, 235); } }
-        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(234, 241, 255); } }
-        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(220, 38, 38); } }
+        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(92, 100, 114); } }
+        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(224, 227, 233); } }
+        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(210, 48, 12); } }
+        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(252, 236, 232); } }
+        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(185, 28, 28); } }
         internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(180, 83, 9); } }
         internal static Font Type(float size, FontStyle weight, float scale) { return new Font("Segoe UI", size * scale, weight, GraphicsUnit.Point); }
         internal static GraphicsPath Rounded(Rectangle bounds, int radius)
@@ -252,29 +252,29 @@ namespace Knot.NativePreview
                     Rectangle stage = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1));
                     int stageRadius = Math.Max(4, (int)Math.Round(Math.Min(14f, ClientSize.Height * 0.12f)));
                     using (GraphicsPath stagePath = PreviewStyle.Rounded(stage, stageRadius))
-                    using (LinearGradientBrush bg = new LinearGradientBrush(stage, Color.FromArgb(37, 99, 235), Color.FromArgb(17, 20, 36), 36f))
-                    using (Pen stageBorder = new Pen(Color.FromArgb(46, 255, 255, 255), 1f))
+                    using (LinearGradientBrush bg = new LinearGradientBrush(stage, Color.FromArgb(45, 47, 55), Color.FromArgb(15, 16, 19), 38f))
+                    using (Pen stageBorder = new Pen(Color.FromArgb(42, 255, 255, 255), 1f))
                     {
                         graphics.FillPath(bg, stagePath);
                         graphics.SetClip(stagePath, CombineMode.Intersect);
                         int glowW = Math.Max(60, (int)(ClientSize.Width * 0.65f));
                         int glowH = Math.Max(40, (int)(ClientSize.Height * 1.15f));
-                        using (Brush glowA = new SolidBrush(Color.FromArgb(62, 96, 165, 250)))
+                        using (Brush glowA = new SolidBrush(Color.FromArgb(56, 255, 90, 46)))
                             graphics.FillEllipse(glowA, -glowW / 4, -glowH / 3, glowW, glowH);
-                        using (Brush glowB = new SolidBrush(Color.FromArgb(64, 99, 102, 241)))
+                        using (Brush glowB = new SolidBrush(Color.FromArgb(36, 255, 184, 148)))
                             graphics.FillEllipse(glowB, ClientSize.Width - (int)(glowW * 0.72f), ClientSize.Height / 4, glowW, glowH);
                         int dockW = Math.Max(30, Math.Min(120, ClientSize.Width / 3));
                         int dockH = Math.Max(4, (int)Math.Round(ClientSize.Height * 0.045f));
                         Rectangle dock = new Rectangle((ClientSize.Width - dockW) / 2, ClientSize.Height - dockH - Math.Max(4, ClientSize.Height / 18), dockW, dockH);
                         using (GraphicsPath dockPath = PreviewStyle.Rounded(dock, Math.Max(2, dockH / 2)))
-                        using (Brush dockBrush = new SolidBrush(Color.FromArgb(95, 226, 232, 240)))
+                        using (Brush dockBrush = new SolidBrush(Color.FromArgb(90, 244, 245, 247)))
                             graphics.FillPath(dockBrush, dockPath);
                         graphics.ResetClip();
                         graphics.DrawPath(stageBorder, stagePath);
                     }
                 }
-                Color screenFill = SystemInformation.HighContrast ? PreviewStyle.AccentWash : Color.FromArgb(20, 30, 48);
-                Color frameStroke = SystemInformation.HighContrast ? PreviewStyle.Accent : Color.FromArgb(145, 226, 232, 240);
+                Color screenFill = SystemInformation.HighContrast ? PreviewStyle.AccentWash : Color.FromArgb(24, 26, 31);
+                Color frameStroke = SystemInformation.HighContrast ? PreviewStyle.Accent : Color.FromArgb(145, 244, 245, 247);
                 using (GraphicsPath path = PreviewStyle.Rounded(Rectangle.Round(geometry.Screen), Math.Max(1, (int)Math.Round(7 * u))))
                 using (Brush fill = new SolidBrush(screenFill))
                 using (Pen border = new Pen(frameStroke, stroke))

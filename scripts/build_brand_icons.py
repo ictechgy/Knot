@@ -14,13 +14,16 @@ if __name__ == '__main__':
         subprocess.run(['/usr/bin/swiftc', '-module-cache-path', str(Path(directory) / 'module-cache'),
                         str(ROOT / 'scripts/render_brand_mark.swift'), '-o', str(renderer)], check=True)
         subprocess.run([str(renderer), str(BRAND)], check=True)
+        subprocess.run([str(renderer), str(directory), '--small'], check=True)
+        small_master = Path(directory) / 'knot-small.png'
         iconset = Path(directory) / 'AppIcon.iconset'
         iconset.mkdir()
         for points in (16, 32, 128, 256, 512):
             for scale in (1, 2):
                 pixels = points * scale
                 suffix = '@2x' if scale == 2 else ''
-                subprocess.run(['/usr/bin/sips', '-z', str(pixels), str(pixels), str(master), '--out',
+                source = small_master if pixels <= 64 else master
+                subprocess.run(['/usr/bin/sips', '-z', str(pixels), str(pixels), str(source), '--out',
                                 str(iconset / ('icon_' + str(points) + 'x' + str(points) + suffix + '.png'))],
                                check=True, stdout=subprocess.PIPE)
         subprocess.run(['/usr/bin/iconutil', '-c', 'icns', str(iconset), '-o', str(BRAND / 'AppIcon.icns')], check=True)

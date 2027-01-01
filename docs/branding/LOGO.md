@@ -1,6 +1,6 @@
 # Knot mark
 
-The mark uses two interlocking rounded display frames (frosted white-silver and electric cobalt-indigo) woven over a deep obsidian-indigo studio tile with soft crossing depth, expressing two computers tied into one continuous working stage.
+The mark uses a single continuous vermilion ribbon (`#FF4A1F` / `#FFB894` / `#C9230F`) forming one sculptural knot loop across a deep graphite Apple-continuous squircle (`#2D2F37` → `#0F1013`), expressing two devices joined seamlessly through one ribbon. Small optical sizes (`<= 64px`) add an explicit dark crossing separation stroke for crisp taskbar/toolbar legibility.
 
 ## Source and reproduction
 
