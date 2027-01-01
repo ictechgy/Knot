@@ -473,6 +473,36 @@
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/NativeMultiEndpointTests.swift"
       ]
+    },
+    {
+      "id": "MAC-HOST-APPROVAL-TIMEOUT",
+      "value": 60,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/HostSessionStateMachine.swift",
+          "pattern": "static\\s+let\\s+approvalTimeoutSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MacHostCoreTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-HOST-CLIENT-SILENCE",
+      "value": 10,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/HostSessionStateMachine.swift",
+          "pattern": "static\\s+let\\s+clientSilenceSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MacHostCoreTests.swift"
+      ]
     }
   ]
 }
