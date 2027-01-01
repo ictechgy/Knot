@@ -8,35 +8,35 @@ import SwiftUI
 enum NativeStyle {
     static let canvas = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.086, green: 0.102, blue: 0.129, alpha: 1) // #161A21
-            : NSColor(red: 0.925, green: 0.937, blue: 0.953, alpha: 1) // #ECEFF3
+            ? NSColor(red: 0.059, green: 0.067, blue: 0.090, alpha: 1) // #0F1117
+            : NSColor(red: 0.961, green: 0.965, blue: 0.976, alpha: 1) // #F5F6F9
     })
     static let surface = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.114, green: 0.133, blue: 0.169, alpha: 1) // #1D222B
+            ? NSColor(red: 0.090, green: 0.102, blue: 0.137, alpha: 1) // #171A23
             : NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)       // #FFFFFF
     })
     static let subSurface = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.078, green: 0.094, blue: 0.125, alpha: 1) // #141820
-            : NSColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1) // #F1F5F9
+            ? NSColor(red: 0.067, green: 0.078, blue: 0.110, alpha: 1) // #11141C
+            : NSColor(red: 0.933, green: 0.945, blue: 0.969, alpha: 1) // #EEF1F7
     })
     static let rail = subSurface
     static let ink = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.945, green: 0.961, blue: 0.976, alpha: 1) // #F1F5F9
-            : NSColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1) // #0F172A
+            ? NSColor(red: 0.969, green: 0.976, blue: 0.992, alpha: 1) // #F7F9FD
+            : NSColor(red: 0.067, green: 0.075, blue: 0.094, alpha: 1) // #111318
     })
     static let primaryFill = ink
     static let primaryLabel = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1)
+            ? NSColor(red: 0.067, green: 0.075, blue: 0.094, alpha: 1)
             : NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)
     })
     static let teal = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.176, green: 0.831, blue: 0.749, alpha: 1) // #2DD4BF
-            : NSColor(red: 0.059, green: 0.463, blue: 0.431, alpha: 1) // #0F766E
+            ? NSColor(red: 0.376, green: 0.647, blue: 0.980, alpha: 1) // #60A5FA Electric Sky-Cobalt
+            : NSColor(red: 0.145, green: 0.388, blue: 0.922, alpha: 1) // #2563EB Electric Studio Cobalt
     })
     static let border = Color(nsColor: .separatorColor).opacity(0.42)
     static let blue = teal
@@ -133,9 +133,9 @@ struct NativeScreenThumbView: View {
     private var gradientColors: [Color] {
         switch style {
         case .sapphire:
-            return [Color(red: 0.15, green: 0.45, blue: 0.92), Color(red: 0.10, green: 0.22, blue: 0.52), Color(red: 0.06, green: 0.09, blue: 0.16)]
+            return [Color(red: 0.145, green: 0.388, blue: 0.922), Color(red: 0.118, green: 0.161, blue: 0.380), Color(red: 0.059, green: 0.075, blue: 0.145)]
         case .studioTeal:
-            return [Color(red: 0.11, green: 0.62, blue: 0.58), Color(red: 0.07, green: 0.30, blue: 0.30), Color(red: 0.04, green: 0.11, blue: 0.13)]
+            return [Color(red: 0.310, green: 0.275, blue: 0.898), Color(red: 0.173, green: 0.145, blue: 0.420), Color(red: 0.067, green: 0.075, blue: 0.145)]
         case .reconnecting:
             return [Color(red: 0.58, green: 0.36, blue: 0.12), Color(red: 0.24, green: 0.16, blue: 0.09), Color(red: 0.09, green: 0.09, blue: 0.12)]
         case .neutral:

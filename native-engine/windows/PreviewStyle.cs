@@ -37,17 +37,17 @@ namespace Knot.NativePreview
 
     internal static class PreviewStyle
     {
-        // Stage Gallery (A) Fluent 2 palette: crisp Mica neutral canvas, pure white cards, studio teal accent.
-        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(236, 239, 243); } }
-        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(227, 232, 239); } }
+        // Stage Gallery (A) Fluent 2 palette: crisp cool-neutral Mica canvas, elevated white cards, electric cobalt accent.
+        internal static Color Canvas { get { return SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(244, 246, 249); } }
+        internal static Color Rail { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(234, 238, 245); } }
         internal static Color Surface { get { return SystemColors.Window; } }
-        internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(15, 23, 42); } }
-        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(91, 103, 120); } }
-        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(220, 226, 234); } }
-        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(15, 118, 110); } }
-        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(230, 244, 242); } }
-        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(190, 38, 51); } }
-        internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(161, 98, 7); } }
+        internal static Color Ink { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(17, 19, 24); } }
+        internal static Color Muted { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(90, 101, 119); } }
+        internal static Color Border { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(225, 230, 239); } }
+        internal static Color Accent { get { return SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(37, 99, 235); } }
+        internal static Color AccentWash { get { return SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(234, 241, 255); } }
+        internal static Color Danger { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(220, 38, 38); } }
+        internal static Color Warning { get { return SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(180, 83, 9); } }
         internal static Font Type(float size, FontStyle weight, float scale) { return new Font("Segoe UI", size * scale, weight, GraphicsUnit.Point); }
         internal static GraphicsPath Rounded(Rectangle bounds, int radius)
         {
@@ -142,8 +142,14 @@ namespace Knot.NativePreview
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Rectangle rectangle = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
-            using (GraphicsPath path = PreviewStyle.Rounded(rectangle, (int)Math.Round(12 * layoutScale * e.Graphics.DpiX / 96)))
+            int r = (int)Math.Round(14 * layoutScale * e.Graphics.DpiX / 96);
+            Rectangle shadowRect = new Rectangle(0, 1, Math.Max(1, Width - 1), Math.Max(1, Height - 2));
+            Rectangle rectangle = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 2));
+            if (!SystemInformation.HighContrast)
+                using (GraphicsPath sp = PreviewStyle.Rounded(shadowRect, r))
+                using (Pen shadow = new Pen(Color.FromArgb(18, 15, 23, 42), 1.5f))
+                    e.Graphics.DrawPath(shadow, sp);
+            using (GraphicsPath path = PreviewStyle.Rounded(rectangle, r))
             using (Brush fill = new SolidBrush(PreviewStyle.Surface))
             using (Pen border = new Pen(PreviewStyle.Border))
             { e.Graphics.FillPath(fill, path); e.Graphics.DrawPath(border, path); }
@@ -237,37 +243,38 @@ namespace Knot.NativePreview
             {
                 graphics.PageUnit = GraphicsUnit.Pixel;
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                // Stage Gallery (A): dark sapphire 16:9 Windows 11 display stage backdrop (strictly pixel-based for DPI identity)
-                // framing the centered MonitorGeometry monitor + 4 Studio Teal panes.
+                // Stage Gallery (A): macOS-matching sapphire-indigo 16:9 workstation stage (pure pixel geometry for DPI identity)
+                // framing a frosted dark-glass desktop card + centered MonitorGeometry with 4 Studio Teal panes.
                 float u = geometry.Unit;
                 float stroke = Math.Max(0.75f, 2f * u);
                 if (!SystemInformation.HighContrast && ClientSize.Width >= 140 && ClientSize.Height >= 40)
                 {
                     Rectangle stage = new Rectangle(0, 0, Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1));
-                    int stageRadius = Math.Max(2, (int)Math.Round(Math.Min(12f, ClientSize.Height * 0.14f)));
+                    int stageRadius = Math.Max(4, (int)Math.Round(Math.Min(14f, ClientSize.Height * 0.12f)));
                     using (GraphicsPath stagePath = PreviewStyle.Rounded(stage, stageRadius))
-                    using (LinearGradientBrush bg = new LinearGradientBrush(stage, Color.FromArgb(15, 23, 42), Color.FromArgb(20, 44, 68), 22f))
-                    using (Pen stageBorder = new Pen(Color.FromArgb(36, 56, 82), 1f))
+                    using (LinearGradientBrush bg = new LinearGradientBrush(stage, Color.FromArgb(37, 99, 235), Color.FromArgb(17, 20, 36), 36f))
+                    using (Pen stageBorder = new Pen(Color.FromArgb(46, 255, 255, 255), 1f))
                     {
                         graphics.FillPath(bg, stagePath);
                         graphics.SetClip(stagePath, CombineMode.Intersect);
-                        int glowW = Math.Max(40, ClientSize.Width / 2);
-                        using (Brush glowA = new SolidBrush(Color.FromArgb(40, 15, 118, 110)))
-                            graphics.FillEllipse(glowA, ClientSize.Width - glowW + glowW / 6, -ClientSize.Height / 3, glowW, ClientSize.Height * 2);
-                        using (Brush glowB = new SolidBrush(Color.FromArgb(32, 37, 99, 235)))
-                            graphics.FillEllipse(glowB, -glowW / 4, ClientSize.Height / 3, glowW, ClientSize.Height);
-                        int barH = Math.Max(5, (int)Math.Round(ClientSize.Height * 0.11f));
-                        using (Brush bar = new SolidBrush(Color.FromArgb(120, 10, 16, 28)))
-                            graphics.FillRectangle(bar, 0, ClientSize.Height - barH, ClientSize.Width, barH);
-                        int pillW = Math.Max(18, Math.Min(56, ClientSize.Width / 12));
-                        using (Brush pill = new SolidBrush(Color.FromArgb(110, 226, 232, 240)))
-                            graphics.FillRectangle(pill, (ClientSize.Width - pillW) / 2, ClientSize.Height - barH + Math.Max(1, barH / 3), pillW, Math.Max(2, barH / 3));
+                        int glowW = Math.Max(60, (int)(ClientSize.Width * 0.65f));
+                        int glowH = Math.Max(40, (int)(ClientSize.Height * 1.15f));
+                        using (Brush glowA = new SolidBrush(Color.FromArgb(62, 96, 165, 250)))
+                            graphics.FillEllipse(glowA, -glowW / 4, -glowH / 3, glowW, glowH);
+                        using (Brush glowB = new SolidBrush(Color.FromArgb(64, 99, 102, 241)))
+                            graphics.FillEllipse(glowB, ClientSize.Width - (int)(glowW * 0.72f), ClientSize.Height / 4, glowW, glowH);
+                        int dockW = Math.Max(30, Math.Min(120, ClientSize.Width / 3));
+                        int dockH = Math.Max(4, (int)Math.Round(ClientSize.Height * 0.045f));
+                        Rectangle dock = new Rectangle((ClientSize.Width - dockW) / 2, ClientSize.Height - dockH - Math.Max(4, ClientSize.Height / 18), dockW, dockH);
+                        using (GraphicsPath dockPath = PreviewStyle.Rounded(dock, Math.Max(2, dockH / 2)))
+                        using (Brush dockBrush = new SolidBrush(Color.FromArgb(95, 226, 232, 240)))
+                            graphics.FillPath(dockBrush, dockPath);
                         graphics.ResetClip();
                         graphics.DrawPath(stageBorder, stagePath);
                     }
                 }
-                Color screenFill = SystemInformation.HighContrast ? PreviewStyle.AccentWash : Color.FromArgb(24, 38, 58);
-                Color frameStroke = SystemInformation.HighContrast ? PreviewStyle.Accent : Color.FromArgb(94, 234, 212);
+                Color screenFill = SystemInformation.HighContrast ? PreviewStyle.AccentWash : Color.FromArgb(20, 30, 48);
+                Color frameStroke = SystemInformation.HighContrast ? PreviewStyle.Accent : Color.FromArgb(145, 226, 232, 240);
                 using (GraphicsPath path = PreviewStyle.Rounded(Rectangle.Round(geometry.Screen), Math.Max(1, (int)Math.Round(7 * u))))
                 using (Brush fill = new SolidBrush(screenFill))
                 using (Pen border = new Pen(frameStroke, stroke))

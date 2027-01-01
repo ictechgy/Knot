@@ -1,6 +1,6 @@
 # Knot mark
 
-The mark uses two rounded loops with alternating over/under crossings. Ivory and muted teal bands on a deep ink rounded tile express separate computers tied into one working environment. The existing Quiet Sidebar layout and semantic interface colors remain unchanged.
+The mark uses two interlocking rounded display frames (frosted white-silver and electric cobalt-indigo) woven over a deep obsidian-indigo studio tile with soft crossing depth, expressing two computers tied into one continuous working stage.
 
 ## Source and reproduction
 
