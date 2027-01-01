@@ -46,24 +46,24 @@ public struct Ready: Sendable, Equatable {
     public let qualityVersion: Int
     public let trustedVersion: Int
     public let videoControlVersion: Int
+    public let hostCapabilities: HostCapabilities?
+    public var capabilitiesVersion: Int { hostCapabilities?.version ?? 0 }
     public init(_ bytes: Data) throws {
         let base: Set<String> = ["v", "codec", "width", "height", "fps", "bitrate", "hardwareEncoder"]
         let fileKeys: Set<String> = ["filesVersion", "filePort", "fileToken", "fileRootName"]
-        let extensions: [String] = ["clipboardVersion", "qualityVersion", "trustedVersion", "videoControlVersion"]
-        var parsed: [String: JSONValue]?
-        // Only these complete schemas are accepted; unknown/partial features fail closed.
-        for mask in 0..<16 {
-            let featureKeys = Set(extensions.enumerated().compactMap { mask & (1 << $0.offset) != 0 ? $0.element : nil })
-            for files in [false, true] {
-                let keys = base.union(featureKeys).union(files ? fileKeys : [])
-                if let candidate = try? StrictJSON.object(bytes, keys: keys, limit: 4096) { parsed = candidate }
-            }
-        }
-        guard let json = parsed else { throw NativeFailure.malformed }
-        if json["filesVersion"] != nil {
+        let extensions: Set<String> = ["clipboardVersion", "qualityVersion", "trustedVersion", "videoControlVersion"]
+        let optional = fileKeys.union(extensions).union(HostCapabilities.wireKeys)
+        let json = try StrictJSON.object(bytes, required: base, optional: optional, limit: 4096)
+        let present = Set(json.keys)
+        let presentFiles = fileKeys.intersection(present)
+        guard presentFiles.isEmpty || presentFiles == fileKeys else { throw NativeFailure.malformed }
+        let presentCaps = HostCapabilities.wireKeys.intersection(present)
+        guard presentCaps.isEmpty || presentCaps == HostCapabilities.wireKeys else { throw NativeFailure.malformed }
+        if !presentFiles.isEmpty {
             guard try json.integer("filesVersion") == 2 else { throw NativeFailure.unsupported }
             files = try NativeFileOffer(port: json.integer("filePort"), token: json.string("fileToken"), rootName: json.string("fileRootName"))
         } else { files = nil }
+        hostCapabilities = presentCaps.isEmpty ? nil : try HostCapabilities(json: json)
         func version(_ key: String) throws -> Int {
             guard json[key] != nil else { return 0 }
             guard try json.integer(key) == 1 else { throw NativeFailure.unsupported }; return 1
@@ -100,7 +100,11 @@ public struct ReceiveState: Sendable {
     public private(set) var sequence: UInt64 = 0
     public private(set) var videoControl = VideoControlReceiveState()
     private let offeredVideoControlVersion: Int
-    public init(videoControlVersion: Int = 0) { offeredVideoControlVersion = videoControlVersion }
+    private let offeredCapabilitiesVersion: Int
+    public init(videoControlVersion: Int = 0, capabilitiesVersion: Int = 0) {
+        offeredVideoControlVersion = videoControlVersion
+        offeredCapabilitiesVersion = capabilitiesVersion
+    }
     public mutating func expectVideoControl(_ request: VideoControlRequest) throws {
         guard ready?.videoControlVersion == 1 else { throw NativeFailure.state }
         try videoControl.expect(request)
@@ -110,7 +114,8 @@ public struct ReceiveState: Sendable {
         case .ready:
             guard ready == nil else { throw NativeFailure.state }
             let candidate = try Ready(packet.payload)
-            guard candidate.videoControlVersion <= offeredVideoControlVersion else { throw NativeFailure.state }
+            guard candidate.videoControlVersion <= offeredVideoControlVersion,
+                  candidate.capabilitiesVersion <= offeredCapabilitiesVersion else { throw NativeFailure.state }
             ready = candidate
             videoControl.start(profile: VideoConfiguration(width: candidate.width, height: candidate.height, fps: candidate.fps, bitrate: candidate.bitrate))
         case .video:

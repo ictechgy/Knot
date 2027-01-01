@@ -121,7 +121,9 @@ private func video18SavedDevice() throws -> SavedNativeDevice {
     let control = try #require(model.videoControl), files = try #require(model.files), audio = try #require(model.audio), clipboard = try #require(model.clipboard)
     let revision = model.inputRevision
     let hello = try #require(channel.writes.first)
-    #expect(try StrictJSON.object(hello.payload, keys: ["v", "token", "name", "filesVersion", "videoControlVersion"], limit: 4096).integer("videoControlVersion") == 1)
+    let helloJSON = try StrictJSON.object(hello.payload, keys: ["v", "token", "name", "filesVersion", "videoControlVersion", "capabilitiesVersion"], limit: 4096)
+    #expect(try helloJSON.integer("videoControlVersion") == 1)
+    #expect(try helloJSON.integer("capabilitiesVersion") == 1)
     control.pause()
     let key = try Input.key(down: true, scan: 0x1e, extended: false)
     #expect(control.isApplying && !model.send(key))

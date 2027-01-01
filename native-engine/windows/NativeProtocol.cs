@@ -265,17 +265,23 @@ namespace Knot.NativePreview
             }
         }
         internal static string HelloName(byte[] payload, out byte[] token)
-        { bool files, videoControl; return HelloName(payload, out token, out files, out videoControl); }
+        { bool files, videoControl, capabilities; return HelloName(payload, out token, out files, out videoControl, out capabilities); }
         internal static string HelloName(byte[] payload, out byte[] token, out bool files)
-        { bool videoControl; return HelloName(payload, out token, out files, out videoControl); }
+        { bool videoControl, capabilities; return HelloName(payload, out token, out files, out videoControl, out capabilities); }
         internal static string HelloName(byte[] payload, out byte[] token, out bool files, out bool videoControl)
+        { bool capabilities; return HelloName(payload, out token, out files, out videoControl, out capabilities); }
+        internal static string HelloName(byte[] payload, out byte[] token, out bool files, out bool videoControl, out bool capabilities)
         {
-            // Parse once, accepting only the four explicitly versioned shapes.
+            // Parse once, accepting only explicitly versioned scalar shapes.
             Dictionary<string, object> hello = StrictJson.ParseOptional(payload,
-                new string[] { "v", "token", "name" }, new string[] { "filesVersion", "videoControlVersion" });
-            files = hello.ContainsKey("filesVersion"); videoControl = hello.ContainsKey("videoControlVersion");
+                new string[] { "v", "token", "name" },
+                new string[] { "filesVersion", "videoControlVersion", "capabilitiesVersion" });
+            files = hello.ContainsKey("filesVersion");
+            videoControl = hello.ContainsKey("videoControlVersion");
+            capabilities = hello.ContainsKey("capabilitiesVersion");
             if (files) StrictJson.Integer(hello, "filesVersion", 2, 2);
             if (videoControl) StrictJson.Integer(hello, "videoControlVersion", 1, 1);
+            if (capabilities) StrictJson.Integer(hello, "capabilitiesVersion", HostCapabilities.WireVersion, HostCapabilities.WireVersion);
             StrictJson.Integer(hello, "v", 1, 1);
             string name = StrictJson.String(hello, "name");
             ValidDisplayName(name);

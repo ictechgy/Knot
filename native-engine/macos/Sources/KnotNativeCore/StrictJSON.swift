@@ -20,6 +20,22 @@ public enum StrictJSON {
         return result
     }
 
+    public static func object(
+        _ data: Data,
+        required: Set<String>,
+        optional: Set<String>,
+        limit: Int
+    ) throws -> [String: JSONValue] {
+        guard !data.isEmpty, data.count <= limit, String(data: data, encoding: .utf8) != nil else { throw NativeFailure.malformed }
+        var parser = Parser(bytes: Array(data))
+        let result = try parser.object()
+        let present = Set(result.keys)
+        guard required.isSubset(of: present), present.isSubset(of: required.union(optional)) else {
+            throw NativeFailure.malformed
+        }
+        return result
+    }
+
     private struct Parser {
         let bytes: [UInt8]
         var position = 0

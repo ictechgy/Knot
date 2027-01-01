@@ -23,9 +23,9 @@ actor NativePacketReader {
 
     // Parser injection is internal and synchronous: fresh fixtures can hold media
     // work to verify UI/input independence without capturing or injecting input.
-    init(channel: any NativeChannel, videoControlVersion: Int = 0, parse: @escaping Parser = { try $1.accept($0) }) {
+    init(channel: any NativeChannel, videoControlVersion: Int = 0, capabilitiesVersion: Int = 0, parse: @escaping Parser = { try $1.accept($0) }) {
         self.channel = channel
-        self.state = ReceiveState(videoControlVersion: videoControlVersion)
+        self.state = ReceiveState(videoControlVersion: videoControlVersion, capabilitiesVersion: capabilitiesVersion)
         self.parse = parse
     }
 

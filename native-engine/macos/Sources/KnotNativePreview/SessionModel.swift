@@ -46,6 +46,7 @@ final class SessionModel: ObservableObject {
     @Published private(set) var clipboard: ClipboardModel?
     @Published private(set) var quality: QualityModel?
     @Published private(set) var videoControl: VideoControlModel?
+    @Published private(set) var hostCapabilities: HostCapabilities?
     @Published var idleVideoMinutes = 10 {
         didSet { if !NativeVideoIdlePolicy.allowedMinutes.contains(idleVideoMinutes) { idleVideoMinutes = 10 } }
     }
@@ -256,7 +257,7 @@ final class SessionModel: ObservableObject {
                 guard self.identity == id, !Task.isCancelled else { transport.close(); return }
                 self.status = "Sending the connection request…"
                 // This write completes before the sole post-Hello writer starts.
-                try await transport.send(invitation.hello(name: label, videoControlVersion: 1))
+                try await transport.send(invitation.hello(name: label, videoControlVersion: 1, capabilitiesVersion: 1))
                 guard self.identity == id, !Task.isCancelled else { transport.close(); return }
                 self.invitation = nil // one-use token must not become reusable trust
                 self.connectedAt = .now
@@ -264,7 +265,7 @@ final class SessionModel: ObservableObject {
                 self.phase = .approval
                 self.status = NativeSessionStatusFormatter.approvalWait(numberAuthorized: self.numberAuthorized)
                 self.startTicker(id: id)
-                let packets = NativePacketReader(channel: transport, videoControlVersion: 1)
+                let packets = NativePacketReader(channel: transport, videoControlVersion: 1, capabilitiesVersion: 1)
                 self.packetReader = packets
                 while !Task.isCancelled, self.identity == id {
                     let budget = NativeSessionDeadlinePolicy.silenceBudget(
@@ -276,6 +277,7 @@ final class SessionModel: ObservableObject {
                     self.lastIncoming = .now
                     switch incoming {
                     case .ready(let ready):
+                        self.hostCapabilities = ready.hostCapabilities
                         if ready.clipboardVersion == 1 {
                             self.clipboard = self.makeClipboard({ [weak self] packet in self?.sendControl(packet) ?? false })
                         }
@@ -392,6 +394,7 @@ final class SessionModel: ObservableObject {
         registrationTask?.cancel(); registrationTask = nil; pendingRegistration = nil
         clipboard?.cancel(); clipboard = nil; quality = nil
         videoControl?.cancel(); videoControl = nil; videoControlObservation = nil
+        hostCapabilities = nil
         packetReader = nil; videoEpoch = 0; videoIdle.reset(now: .now)
         audio?.onChange = nil; audio?.stop(); audio = nil
         files?.close(); files = nil

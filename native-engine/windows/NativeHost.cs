@@ -46,7 +46,7 @@ namespace Knot.NativePreview
         private ClipboardBridge clipboard;
         private NativeQualityController quality;
         private VideoControlMailbox videoControl;
-        private bool claimedVideoControl, videoInputSuspended;
+        private bool claimedVideoControl, claimedCapabilities, videoInputSuspended;
         private readonly Func<bool> pausedDesktopAllowed;
         internal bool IsRegisteredSession { get { lock (gate) return registeredSession; } }
         internal bool HasRegisteredDevices { get { lock (gate) return registeredAvailable; } }
@@ -223,6 +223,7 @@ namespace Knot.NativePreview
                         videoControl = new VideoControlMailbox();
                         ready = VideoControlProtocol.WithOffer(ready);
                     }
+                    if (claimedCapabilities) ready = HostCapabilities.WithOffer(ready, HostCapabilities.WindowsDefault);
                     FileServer preparedFiles = null;
                     if (claimedFiles)
                     {

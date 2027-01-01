@@ -107,18 +107,47 @@ extension SessionModel {
         let id = UUID(); identity = id; phase = .connecting
         status = "등록된 PC와 보안 연결을 확인하고 있어요…"
         recordRecovery(.retryStarted)
+        let probeAddresses = EndpointRoutePlanner.probeCandidates(
+            primary: device.address,
+            recent: device.recentAddresses + authorization.recentAddresses
+        )
+        let ordered = probeAddresses.isEmpty ? [device.address] : probeAddresses
         do {
-            let client = try makeTrustedClient(device, viewerLabel); trustedClient = client
+            let firstTarget = ordered[0] == device.address ? device : try device.withRouteAddress(ordered[0])
+            let firstClient = try makeTrustedClient(firstTarget, viewerLabel); trustedClient = firstClient
             trustedTask = Task { [weak self] in
-                do {
-                    guard let invitation = try await client.connect() else { throw NativeFailure.trust }
-                    guard let self, self.identity == id, !Task.isCancelled else { return }
-                    self.trustedClient = nil; self.trustedTask = nil
-                    self.invitation = invitation; self.numberAuthorized = true; self.phase = .idle
-                    self.startConnection()
-                } catch {
-                    guard let self, self.identity == id, !Task.isCancelled else { return }
-                    self.connectionFailed(error)
+                guard let self else { return }
+                var activeTarget = firstTarget
+                var activeClient: any NativeTrustedConnecting = firstClient
+                for index in ordered.indices {
+                    guard self.identity == id, !Task.isCancelled else { return }
+                    do {
+                        if index > 0 {
+                            activeTarget = ordered[index] == device.address ? device : try device.withRouteAddress(ordered[index])
+                            activeClient = try self.makeTrustedClient(activeTarget, self.viewerLabel)
+                            self.trustedClient = activeClient
+                        }
+                        guard let invitation = try await activeClient.connect() else { throw NativeFailure.trust }
+                        guard self.identity == id, !Task.isCancelled else { return }
+                        self.trustedClient = nil; self.trustedTask = nil
+                        if activeTarget.address != authorization.address {
+                            self.authenticatedRecoveryEndpoint = activeTarget
+                            self.lastAuthenticatedEndpoints[authorization.id] = activeTarget
+                        }
+                        self.invitation = invitation; self.numberAuthorized = true; self.phase = .idle
+                        self.startConnection()
+                        return
+                    } catch {
+                        guard self.identity == id, !Task.isCancelled else { return }
+                        self.trustedClient = nil
+                        let hasFallback = index + 1 < ordered.count
+                        // Only transport/reachability failures fall through to another route;
+                        // pin mismatch, policy, trust, and protocol errors fail closed immediately.
+                        if hasFallback && (error as? NativeFailure) == .transport { continue }
+                        self.trustedTask = nil
+                        self.connectionFailed(error)
+                        return
+                    }
                 }
             }
         } catch { connectionFailed(error) }

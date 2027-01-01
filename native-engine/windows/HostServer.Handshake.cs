@@ -71,8 +71,8 @@ namespace Knot.NativePreview
                     tls.AuthenticateAsServer(certificate.Certificate, false, SslProtocols.Tls12, false);
                     Packet hello = NativeProtocol.ReadClient(tls, true);
                     byte[] candidate;
-                    bool wantsFiles, wantsVideoControl;
-                    string name = NativeProtocol.HelloName(hello.Payload, out candidate, out wantsFiles, out wantsVideoControl);
+                    bool wantsFiles, wantsVideoControl, wantsCapabilities;
+                    string name = NativeProtocol.HelloName(hello.Payload, out candidate, out wantsFiles, out wantsVideoControl, out wantsCapabilities);
                     try
                     {
                         lock (gate)
@@ -85,7 +85,7 @@ namespace Knot.NativePreview
                             // Token consumption and scope publication have one
                             // winner against last-key revocation on this gate.
                             isClaimed = true; peerName = name; claimed = true; registrationDeadline = 0;
-                            claimedPeer = observedRemote; claimedVideoControl = wantsVideoControl;
+                            claimedPeer = observedRemote; claimedVideoControl = wantsVideoControl; claimedCapabilities = wantsCapabilities;
                             claimedFiles = fileOptions != null && wantsFiles && (!enrollmentMode || enrollmentAllowsFiles);
                             approvalMetadata = new ApprovalMetadata(Identity, name, observedRemote);
                             if (enrollmentMode) { approved = true; approval.Set(); }

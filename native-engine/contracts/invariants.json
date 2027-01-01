@@ -438,6 +438,41 @@
         "native-engine/macos/Tests/KnotNativeCoreTests/SessionDeadlinesTests.swift",
         "native-engine/macos/Tests/KnotNativeCoreTests/RecoveryChaosTests.swift"
       ]
+    },
+    {
+      "id": "HOST-CAPS-VERSION",
+      "value": 1,
+      "kind": "int",
+      "platforms": ["macos", "windows"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/EndpointCapabilities.swift",
+          "pattern": "static\\s+let\\s+wireVersion\\s*=\\s*([0-9_]+)"
+        },
+        "windows": {
+          "file": "native-engine/windows/HostCapabilities.cs",
+          "pattern": "\\bWireVersion\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/NativeMultiEndpointTests.swift",
+        "native-engine/windows/tests/HostCapabilitiesChecks.cs"
+      ]
+    },
+    {
+      "id": "MULTI-MAX-ADDRESSES",
+      "value": 4,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/EndpointCapabilities.swift",
+          "pattern": "static\\s+let\\s+maximumAddresses\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/NativeMultiEndpointTests.swift"
+      ]
     }
   ]
 }

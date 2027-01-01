@@ -8,22 +8,88 @@ struct SavedNativeDevice: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let address: String
+    let recentAddresses: [String]
     let certificateSHA256: String
     fileprivate let secret: Data
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, address, recentAddresses, certificateSHA256, secret
+    }
+
+    init(
+        id: String,
+        name: String,
+        address: String,
+        recentAddresses: [String]? = nil,
+        certificateSHA256: String,
+        secret: Data
+    ) {
+        self.id = id
+        self.name = name
+        self.address = address
+        self.recentAddresses = recentAddresses ?? [address]
+        self.certificateSHA256 = certificateSHA256
+        self.secret = secret
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        address = try container.decode(String.self, forKey: .address)
+        recentAddresses = try container.decodeIfPresent([String].self, forKey: .recentAddresses) ?? [address]
+        certificateSHA256 = try container.decode(String.self, forKey: .certificateSHA256)
+        secret = try container.decode(Data.self, forKey: .secret)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(address, forKey: .address)
+        if recentAddresses.count > 1 {
+            try container.encode(recentAddresses, forKey: .recentAddresses)
+        }
+        try container.encode(certificateSHA256, forKey: .certificateSHA256)
+        try container.encode(secret, forKey: .secret)
+    }
+
     /// A fresh authenticated number may select another private route to this
     /// exact pinned host. This copy changes session routing, never credentials.
     func atAuthenticatedEndpoint(_ invitation: Invitation) throws -> SavedNativeDevice {
         guard invitation.certificateSHA256 == certificateSHA256,
               Invitation.isPrivateIPv4(invitation.address) else { throw NativeFailure.trust }
+        let routes = try EndpointRoutePlanner.recordAuthenticated(
+            newPrimary: invitation.address,
+            existing: recentAddresses
+        )
         return try SavedNativeDevice(id: id, name: name, address: invitation.address,
-            certificateSHA256: certificateSHA256, secret: secret).validated()
+            recentAddresses: routes, certificateSHA256: certificateSHA256, secret: secret).validated()
     }
+
+    func withRouteAddress(_ routeAddress: String) throws -> SavedNativeDevice {
+        guard Invitation.isPrivateIPv4(routeAddress) else { throw NativeFailure.trust }
+        if routeAddress == address { return self }
+        let routes = try EndpointRoutePlanner.recordAuthenticated(
+            newPrimary: routeAddress,
+            existing: recentAddresses
+        )
+        return try SavedNativeDevice(id: id, name: name, address: routeAddress,
+            recentAddresses: routes, certificateSHA256: certificateSHA256, secret: secret).validated()
+    }
+
     func hasSameCredential(as other: SavedNativeDevice) -> Bool {
         id == other.id && certificateSHA256 == other.certificateSHA256 && secret == other.secret
     }
     func validated() throws -> SavedNativeDevice {
         guard try Invitation.base64URL(id).count == 32, Invitation.validViewerLabel(name),
-              Invitation.isPrivateIPv4(address), certificateSHA256.count == 64,
+              Invitation.isPrivateIPv4(address),
+              !recentAddresses.isEmpty,
+              recentAddresses.count <= EndpointRoutePlanner.maximumAddresses,
+              recentAddresses.first == address,
+              Set(recentAddresses).count == recentAddresses.count,
+              recentAddresses.allSatisfy(Invitation.isPrivateIPv4),
+              certificateSHA256.count == 64,
               certificateSHA256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }), secret.count == 32 else { throw NativeFailure.malformed }
         return self
     }
