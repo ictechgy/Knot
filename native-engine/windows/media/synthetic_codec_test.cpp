@@ -229,7 +229,7 @@ bool DecodeChecks(const std::vector<Entry>& entries, const std::vector<Segment>&
             if (status != KN_DECODER_OK) { reason += "receive " + std::to_string(status); return false; }
             if (frame.width != segment.config.width || frame.height != segment.config.height || frame.stride != stride ||
                 frame.bytes != bytes || frame.format != KN_DECODER_BGRA32 || frame.timestampMicros != entry.timestamp ||
-                std::any_of(picture.begin() + bytes, picture.end(), [](uint8_t value) { return value != Guard; })) {
+                std::any_of(picture.begin() + bytes, picture.end(), [Guard](uint8_t value) { return value != Guard; })) {
                 reason += "picture layout " + std::to_string(frame.width) + 'x' + std::to_string(frame.height); return false;
             }
             std::string detail;
