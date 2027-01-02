@@ -97,12 +97,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Fast .NET Framework 4.8 C# 5 compile gate (host + tests + managed crypto)
+      - name: Fast .NET Framework 4.8 C# 5 compile gate (UI-free core + host + tests + managed crypto + visual fixtures)
         shell: python
         run: |
           import os, subprocess, sys, tempfile
           from pathlib import Path
           sys.path.insert(0, "scripts")
+          from native_build.windows_toolchains import CORE_REFERENCES, UI_REFERENCES, core_sources
           from native_updates import build_resource
           root = Path.cwd()
           refs = Path(os.environ["ProgramFiles(x86)"]) / "Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8"
@@ -110,6 +111,7 @@ jobs:
           assert csc.is_file() and refs.is_dir(), "Missing .NET Framework 4.8 toolchain"
           prod = sorted((root / "native-engine/windows").glob("*.cs"))
           tests = sorted((root / "native-engine/windows/tests").glob("*.cs"))
+          visual = [p for p in tests if p.name in ("NativeVisualFixtures.cs", "PreviewButtonPaintChecks.cs", "PreviewFormFixture.cs")]
           crypto = [root / "native-engine/pairing/tests/ManagedCryptoChecks.cs"]
           with tempfile.TemporaryDirectory(prefix="knot-csc-gate-") as tmp:
               out = Path(tmp)
@@ -118,14 +120,21 @@ jobs:
               base = [
                   str(csc), "/nologo", "/noconfig", "/nostdlib+", "/langversion:5", "/platform:x64",
                   "/optimize+", f"/resource:{cfg},KnotNativeUpdateConfig",
-                  *[f"/reference:{refs / (n + '.dll')}" for n in ("mscorlib", "System", "System.Core", "System.Security", "System.Drawing", "System.Windows.Forms")],
+                  *[f"/reference:{refs / (n + '.dll')}" for n in CORE_REFERENCES],
               ]
+              # The core assembly gets no UI reference, so any WinForms or Drawing use in it is a compile error.
+              core = core_sources(prod)
+              assert len(prod) - len(core) == 6, "Unexpected Windows UI or shell source set"
+              print(f"Compiling KnotNativeCore.dll ({len(core)} files)...", flush=True)
+              subprocess.run([*base, "/target:library", f"/out:{out / 'KnotNativeCore.dll'}", *(str(p) for p in core)], check=True)
+              ui = [f"/reference:{refs / (n + '.dll')}" for n in UI_REFERENCES]
               targets = [
                   ("Knot-Native-Preview.exe", "winexe", "Knot.NativePreview.Program", prod, [f"/win32icon:{root / 'Assets/Brand/AppIcon.ico'}", f"/win32manifest:{root / 'native-engine/windows/Native.manifest'}"]),
                   ("KnotNativeChecks.exe", "exe", "Knot.NativePreview.NativeChecks", prod + tests, []),
                   ("KnotNativePairingBridgeChecks.exe", "exe", "Knot.NativePreview.NativePairingBridgeChecks", prod + crypto, []),
+                  ("KnotNativeVisualFixtures.exe", "exe", "Knot.NativePreview.NativeVisualFixtures", prod + visual, []),
               ]
               for exe, target, main_cls, srcs, extra in targets:
-                  cmd = [*base, f"/target:{target}", f"/main:{main_cls}", f"/out:{out / exe}", *extra, *(str(p) for p in srcs)]
+                  cmd = [*base, *ui, f"/target:{target}", f"/main:{main_cls}", f"/out:{out / exe}", *extra, *(str(p) for p in srcs)]
                   print(f"Compiling {exe} ({len(srcs)} files)...", flush=True)
                   subprocess.run(cmd, check=True)

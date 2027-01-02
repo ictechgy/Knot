@@ -53,9 +53,9 @@
   },
   "grandfatheredLineCeilings": {
     "native-engine/macos/Tests/KnotNativeCoreTests/SessionRegistrationTests.swift": 770,
-    "native-engine/windows/Program.cs": 780,
+    "native-engine/windows/Program.cs": 639,
     "native-engine/windows/tests/NativeChecks.cs": 960,
-    "scripts/tests/test_build_native_engine.py": 908,
+    "scripts/tests/test_build_native_engine.py": 906,
     "scripts/tests/test_build_snapshot.py": 723,
     "scripts/tests/test_media_lifecycle.py": 2396
   },
@@ -74,7 +74,7 @@
     "native-engine/windows/NativeHost.cs": 47,
     "native-engine/windows/NativeTrust.cs": 1,
     "native-engine/windows/PreviewStyle.cs": 1,
-    "native-engine/windows/Program.cs": 38,
+    "native-engine/windows/Program.cs": 7,
     "native-engine/windows/TrustedDevices.cs": 7,
     "native-engine/windows/WindowsDragBridge.cs": 1
   },

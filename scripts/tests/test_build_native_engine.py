@@ -177,8 +177,8 @@ class NativeRebuildTests(unittest.TestCase):
                      "Assets/Brand/AppIcon.ico", "native-engine/windows/Native.iss", "scripts/verify_native_installer.ps1",
                      "native-engine/pairing/tests/ManagedCryptoChecks.cs",
                      "native-engine/windows/MonitorGeometry.cs",
-                     "native-engine/windows/tests/NativeVisualFixtures.cs",
-                     "native-engine/windows/tests/PreviewButtonPaintChecks.cs",
+                     *["native-engine/windows/tests/" + name for name in
+                       ["NativeVisualFixtures.cs", "PreviewButtonPaintChecks.cs", "PreviewFormFixture.cs"]],
                      *["native-engine/windows/media/" + name for name in
                        ["media.cpp", "capture.cpp", "encoder.cpp", "h264.cpp", "synthetic_codec_test.cpp",
                         "h264_parser_test.cpp", "media_pacing_test.cpp", "media_activation_test.cpp", "media_limits.h",
@@ -342,7 +342,7 @@ class NativeRebuildTests(unittest.TestCase):
             return b""
 
         def inert_csharp(label, *args):
-            path = self.output / (label + ".exe")
+            path = self.output / (label + (".dll" if args[-1] == "library" else ".exe"))
             path.write_bytes(b"INERT managed image")
             return path
 
@@ -376,15 +376,13 @@ class NativeRebuildTests(unittest.TestCase):
         self.build_with_inert_tools()
         record = json.loads((self.output / "NATIVE-BUILD.json").read_text())
         self.assertTrue(record["checksPassed"])
-        self.assertIn("native-test-public.cer", record["products"])
-        self.assertIn("native-installer-metadata.json", record["products"])
-        self.assertIn("native-ui-visual-checks.json", record["products"])
-        self.assertIn("native-file-vectors.json", record["products"])
-        self.assertIn("synthetic-4k.h264", record["products"])
-        self.assertIn("synthetic-codec-4k.json", record["products"])
-        self.assertIn("synthetic-4k60.h264", record["products"])
-        self.assertIn("synthetic-4k60.json", record["products"])
-        self.assertIn("native-wait-checks.json", record["products"])
+        for name in ["native-test-public.cer", "native-installer-metadata.json", "native-ui-visual-checks.json",
+                     "native-file-vectors.json", "synthetic-4k.h264", "synthetic-codec-4k.json", "synthetic-4k60.h264",
+                     "synthetic-4k60.json", "native-wait-checks.json", "Knot-Native-Preview.exe"]:
+            self.assertIn(name, record["products"])
+        # The core library is a compiler gate, never a shipped or checksummed product.
+        self.assertTrue((self.output / "KnotNativeCore.dll").is_file())
+        self.assertNotIn("KnotNativeCore.dll", record["products"])
         metadata = json.loads((self.output / "native-installer-metadata.json").read_text())
         self.assertEqual(metadata["productVersion"], native.VERSION)
         self.assertIn("INERT", metadata["inspector"])

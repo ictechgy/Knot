@@ -10,6 +10,7 @@ namespace Knot.NativePreview
     {
         private static void ShareLifecycleChecks()
         {
+            HostWindowStateChecks();
             int starts = 0;
             Func<bool> startOk = delegate { ++starts; return true; };
             Func<bool> startFail = delegate { ++starts; return false; };

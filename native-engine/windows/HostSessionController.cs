@@ -20,6 +20,7 @@ namespace Knot.NativePreview
         private readonly Action<bool> onShowHelp;
         private readonly Action<bool> onLifecycleTimerEnabled;
         private readonly Action<bool> onKeepAwakeChanged;
+        private readonly IHostShellAdapters shell;
         private HostServer server;
         private HostViewPhase phase;
         private string rawStatus = "";
@@ -34,21 +35,29 @@ namespace Knot.NativePreview
         internal bool ShareRequested;
         internal bool CertificateCompatibilityRequired;
         internal bool CertificateRenewalRequired;
-        internal IPAddress PreferredAdapterAddress { get { return preferredAdapterAddress; } }
-        internal string PreferredAdapterName { get { return preferredAdapterName; } }
 
         internal HostSessionController(
             Action<Action> dispatchToUi,
             Action onStateChanged,
             Action<bool> onShowHelp,
             Action<bool> onLifecycleTimerEnabled,
-            Action<bool> onKeepAwakeChanged = null)
+            Action<bool> onKeepAwakeChanged = null,
+            IHostShellAdapters shell = null)
         {
             this.dispatchToUi = dispatchToUi;
             this.onStateChanged = onStateChanged;
             this.onShowHelp = onShowHelp;
             this.onLifecycleTimerEnabled = onLifecycleTimerEnabled;
             this.onKeepAwakeChanged = onKeepAwakeChanged;
+            this.shell = shell;
+        }
+
+        // The adapter this host last shared on wins over the current selection.
+        internal int PreferredAdapterIndex(List<AdapterChoice> latest, AdapterChoice selected)
+        {
+            return ShareLifecycle.SelectPreferredAdapterIndex(latest,
+                preferredAdapterAddress ?? (selected != null ? selected.Address : null),
+                preferredAdapterName ?? (selected != null ? selected.FriendlyName : null));
         }
 
         internal void RememberPreferredAdapter(AdapterChoice choice)
@@ -153,7 +162,7 @@ namespace Knot.NativePreview
             {
                 if (server != null && presentation.IsCurrent(server.Identity))
                 {
-                    SecretClipboard.CopyOwnInvitation(server.GetInvitation());
+                    shell.CopyInvitation(server.GetInvitation());
                     rawStatus = "연결 코드를 복사했어요. Mac에 붙여 넣어주세요. 코드는 공유 시작 후 2분 동안 한 번만 사용할 수 있어요.";
                 }
             }
@@ -171,86 +180,57 @@ namespace Knot.NativePreview
 
         // The direct primary button is the only migration authorization path.
         // Resume/retry call StartShare directly and can never rotate identity.
-        internal void StartShareFromButton(
-            AdapterChoice selected, bool legacyMode, MediaQualityProfile quality,
-            string advertisedName, bool allowFiles, string fileRootPath,
-            Func<bool, bool> prepareAudio, Func<bool> refreshAdapter,
-            Func<AdapterChoice> readSelectedAdapter, Func<bool> readLegacyMode,
-            Func<MediaQualityProfile> readQuality, Func<bool> readAllowFiles,
-            Func<string> readFileRootPath)
+        internal void StartShareFromButton(HostShareChoices choices)
         {
             if (closing || server != null) return;
             string guidance;
             if (!ShareLifecycle.PrepareCertificateBeforeShare(
-                ref CertificateRenewalRequired, ref CertificateCompatibilityRequired, legacyMode,
+                ref CertificateRenewalRequired, ref CertificateCompatibilityRequired, choices.LegacyMode(),
                 RunCertificate.RenewExpiredPersistent, RunCertificate.ConvertPersistentForCompatibility, out guidance))
             {
                 FailShareStart(guidance);
                 return;
             }
-            StartShare(selected, legacyMode, quality, advertisedName, allowFiles, fileRootPath, true,
-                prepareAudio, refreshAdapter, readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
+            StartShare(choices, true);
         }
 
-        internal void ResumeRegisteredHost(
-            int attempt, string advertisedName,
-            Func<bool, bool> prepareAudio, Func<bool> refreshAdapter,
-            Func<AdapterChoice> readSelectedAdapter, Func<bool> readLegacyMode,
-            Func<MediaQualityProfile> readQuality, Func<bool> readAllowFiles,
-            Func<string> readFileRootPath)
+        internal void ResumeRegisteredHost(int attempt, HostShareChoices choices)
         {
             CancelPendingRetry();
             int gen = retryGeneration;
             ShareResumeOutcome outcome = ShareLifecycle.TryResume(ShareRequested, closing, true, null,
-                refreshAdapter, delegate {
-                    StartShare(readSelectedAdapter(), readLegacyMode(), readQuality(), advertisedName,
-                        readAllowFiles(), readFileRootPath(), false,
-                        prepareAudio, refreshAdapter, readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
-                    return server != null;
-                });
+                choices.RefreshAdapter, delegate { StartShare(choices, false); return server != null; });
             if (outcome == ShareResumeOutcome.Started) return;
             retryTimer = ShareLifecycle.ScheduleTransientRetry(outcome, attempt, delegate {
                 dispatchToUi(delegate {
                     if (!closing && ShareRequested && server == null && gen == retryGeneration)
-                        ResumeRegisteredHost(attempt + 1, advertisedName, prepareAudio, refreshAdapter,
-                            readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
+                        ResumeRegisteredHost(attempt + 1, choices);
                 });
             });
             if (retryTimer == null && !closing) UpdateKeepAwake(false);
         }
 
-        internal void OnEnvironmentRecovered(
-            string advertisedName,
-            Func<bool, bool> prepareAudio, Func<bool> refreshAdapter,
-            Func<AdapterChoice> readSelectedAdapter, Func<bool> readLegacyMode,
-            Func<MediaQualityProfile> readQuality, Func<bool> readAllowFiles,
-            Func<string> readFileRootPath)
+        internal void OnEnvironmentRecovered(HostShareChoices choices)
         {
             if (closing || !ShareRequested || server != null) return;
-            ResumeRegisteredHost(0, advertisedName, prepareAudio, refreshAdapter,
-                readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
+            ResumeRegisteredHost(0, choices);
         }
 
-        internal void StartShare(
-            AdapterChoice selected, bool legacyMode, MediaQualityProfile quality,
-            string advertisedName, bool allowFiles, string fileRootPath, bool ownerInitiated,
-            Func<bool, bool> prepareAudio, Func<bool> refreshAdapter,
-            Func<AdapterChoice> readSelectedAdapter, Func<bool> readLegacyMode,
-            Func<MediaQualityProfile> readQuality, Func<bool> readAllowFiles,
-            Func<string> readFileRootPath)
+        internal void StartShare(HostShareChoices choices, bool ownerInitiated)
         {
+            AdapterChoice selected = choices.Adapter();
             if (server != null || selected == null) return;
             CancelPendingRetry();
             RememberPreferredAdapter(selected);
-            bool audioAllowed = prepareAudio(ownerInitiated);
+            bool audioAllowed = choices.PrepareAudio(ownerInitiated);
             ShareRequested = true;
             UpdateKeepAwake(true);
             try
             {
-                HostServer run = new HostServer(selected.Address, 48631, new WindowsMediaFactory(quality), new WindowsInputSink(), false, null,
-                    !legacyMode, Stopwatch.GetTimestamp, advertisedName,
-                    files: allowFiles ? new FileSharingOptions(fileRootPath) : null,
-                    allowAudio: audioAllowed);
+                HostServer run = new HostServer(selected.Address, 48631, new WindowsMediaFactory(choices.Quality()), new WindowsInputSink(), false, null,
+                    !choices.LegacyMode(), Stopwatch.GetTimestamp, choices.AdvertisedName,
+                    files: choices.AllowFiles() ? new FileSharingOptions(choices.FileRootPath()) : null,
+                    allowAudio: audioAllowed, shell: shell);
                 server = run; rawFileStatus = ""; presentation.Bind(run.Identity); phase = HostViewPhase.Invitation; invitationAvailable = true;
                 run.AudioStatusChanged = delegate(string message)
                 {
@@ -303,8 +283,7 @@ namespace Knot.NativePreview
                         phase = HostViewPhase.Stopped; invitationAvailable = false;
                         onStateChanged();
                         if (run.MayResumeRegisteredConnection)
-                            ResumeRegisteredHost(0, advertisedName, prepareAudio, refreshAdapter,
-                                readSelectedAdapter, readLegacyMode, readQuality, readAllowFiles, readFileRootPath);
+                            ResumeRegisteredHost(0, choices);
                         else
                             UpdateKeepAwake(false);
                     });

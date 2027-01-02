@@ -43,7 +43,9 @@ namespace Knot.NativePreview
         private byte[] registrationHash;
         private long registrationDeadline;
         private bool registrationUsed, registeredSession, registeredAvailable;
-        private ClipboardBridge clipboard;
+        private readonly IHostShellAdapters shell;
+        private readonly bool offersClipboard;
+        private IHostClipboardSession clipboard;
         private NativeQualityController quality;
         private VideoControlMailbox videoControl;
         private bool claimedVideoControl, claimedCapabilities, videoInputSuspended;
@@ -95,7 +97,8 @@ namespace Knot.NativePreview
                             Invitation invitation, bool enrollmentMode, Func<long> clock, string deviceName, Func<long> inputClock = null,
                             FileSharingOptions files = null, Action<int, int, int> syntheticAfterEnrollment = null,
                             bool allowAudio = false, IAudioCaptureFactory audioFactory = null, bool syntheticRegisteredDevices = false,
-                            INativeTrustedDeviceStore syntheticTrustedDevices = null, IClipboardText syntheticClipboard = null, Func<bool> syntheticPausedDesktopAllowed = null)
+                            INativeTrustedDeviceStore syntheticTrustedDevices = null, IClipboardText syntheticClipboard = null, Func<bool> syntheticPausedDesktopAllowed = null,
+                            IHostShellAdapters shell = null)
         {
             HostGuidance.ValidateConstructorOptions(
                 address, port, syntheticLoopback, enrollmentMode,
@@ -104,7 +107,9 @@ namespace Knot.NativePreview
                 syntheticPausedDesktopAllowed != null);
             pausedDesktopAllowed = syntheticLoopback ? (syntheticPausedDesktopAllowed ?? new Func<bool>(delegate { return true; })) : new Func<bool>(WindowsPausedDesktopPolicy.Allowed);
             trustedDevices = syntheticLoopback ? syntheticTrustedDevices : NativeTrustedDevices.Production;
-            this.syntheticClipboard = syntheticClipboard;
+            this.syntheticClipboard = syntheticClipboard; this.shell = shell;
+            offersClipboard = inputSink is WindowsInputSink || syntheticClipboard != null;
+            if (offersClipboard && shell == null) throw new ArgumentException("Real input or clipboard sharing requires the Windows shell adapters.");
             this.address = address; this.syntheticLoopback = syntheticLoopback;
             this.enrollmentMode = enrollmentMode; this.clock = clock ?? new Func<long>(Stopwatch.GetTimestamp);
             this.inputClock = inputClock ?? new Func<long>(Stopwatch.GetTimestamp);
@@ -240,10 +245,10 @@ namespace Knot.NativePreview
                         if (isStopped) { if (preparedFiles != null) preparedFiles.Dispose(); return; }
                         input = new InputSession(inputSink, media.Info.Rectangle);
                         input.ExplorerReleaseFailed = delegate { RecordTerminalFailure(); Stop(); };
-                        if (inputSink is WindowsInputSink || syntheticClipboard != null)
+                        if (offersClipboard)
                         {
-                            clipboard = new ClipboardBridge(ApplyClipboardShortcut,
-                                delegate { lock (gate) return active && !isStopped && !videoInputSuspended; }, syntheticClipboard ?? new WindowsClipboardText());
+                            clipboard = shell.OpenClipboard(ApplyClipboardShortcut,
+                                delegate { lock (gate) return active && !isStopped && !videoInputSuspended; }, syntheticClipboard);
                             ready = ClipboardProtocol.WithOffer(ready);
                         }
                         files = preparedFiles;

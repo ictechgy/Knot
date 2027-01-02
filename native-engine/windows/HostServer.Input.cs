@@ -77,7 +77,7 @@ namespace Knot.NativePreview
                 owned = input;
             }
             if (owned == null) throw new FileTransferException("denied");
-            return WindowsDragBridge.Capture(owned.AcquireExplorerDrag(nonce), delegate
+            return shell.CaptureExplorerDrag(owned.AcquireExplorerDrag(nonce), delegate
             {
                 lock (gate) return active && !isStopped && !videoInputSuspended && claimedFiles && input == owned;
             });

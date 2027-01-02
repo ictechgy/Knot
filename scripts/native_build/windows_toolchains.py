@@ -8,6 +8,19 @@ import sys
 
 sys.dont_write_bytecode = True
 
+CORE_REFERENCES = ("mscorlib", "System", "System.Core", "System.Security")
+UI_REFERENCES = ("System.Drawing", "System.Windows.Forms")
+# The UI and OS shell adapter rings of scripts/harness/policy.json. Every other
+# native-engine/windows/*.cs file must compile without a UI assembly.
+WINDOWS_SHELL_SOURCES = frozenset([
+    "Program.cs", "PreviewStyle.cs", "MonitorGeometry.cs",
+    "ClipboardBridge.cs", "SecretClipboard.cs", "WindowsDragBridge.cs",
+])
+
+
+def core_sources(sources):
+    return [path for path in sources if Path(path).name not in WINDOWS_SHELL_SOURCES]
+
 
 def run_msvc(builder, label, arguments):
     installer = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
@@ -50,16 +63,21 @@ def run_csharp(builder, root, label, sources, main, target, write_update_resourc
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     if not compiler.is_file() or not refs.is_dir():
         raise ValueError(".NET Framework 4.8 x64 compiler/reference assemblies required")
+    # A library is the core assembly: no entry point and no UI reference.
+    library = target == "library"
+    product = builder.output / (label + (".dll" if library else ".exe"))
     argv = [
         compiler, "/nologo", "/noconfig", "/nostdlib+", "/langversion:5", "/platform:x64",
-        "/optimize+", "/target:" + target, "/main:" + main, "/out:" + str(builder.output / (label + ".exe")),
+        "/optimize+", "/target:" + target, "/out:" + str(product),
     ]
+    if not library:
+        argv.append("/main:" + main)
     builder.input(root / "scripts/native_updates.py")
     builder.input(root / "packaging/updates/native-publisher.json")
     update_config = builder.output / "native-update-config.txt"
     write_update_resource_fn(update_config)
     argv.append("/resource:" + str(update_config) + ",KnotNativeUpdateConfig")
-    for name in ["mscorlib", "System", "System.Core", "System.Security", "System.Drawing", "System.Windows.Forms"]:
+    for name in CORE_REFERENCES if library else CORE_REFERENCES + UI_REFERENCES:
         argv.append("/reference:" + str(refs / (name + ".dll")))
     if target == "winexe":
         argv.extend([
@@ -68,4 +86,4 @@ def run_csharp(builder, root, label, sources, main, target, write_update_resourc
         ])
     argv.extend(builder.input(p) for p in sources)
     builder.run("compile-" + label, argv, command_inputs=[update_config])
-    return builder.output / (label + ".exe")
+    return product

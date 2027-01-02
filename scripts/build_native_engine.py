@@ -50,7 +50,7 @@ from native_build.check_validators import (
 from native_build.ios_loopback import run_ios_loopback
 from native_build.pairing_builder import build_pairing_crypto
 from native_build.visual_validators import validate_visual_checks_report
-from native_build.windows_toolchains import run_csharp, run_msvc
+from native_build.windows_toolchains import core_sources, run_csharp, run_msvc
 
 
 def remove_output_entry(path):
@@ -323,6 +323,9 @@ class Builder:
                     fixture_4k60, fixture_record_4k60, fixture_reconfigure, fixture_record_reconfigure,
                     wait_record, cpp_record, self.output / "native-audio-conversion-checks.json"]
         sources = sorted((ROOT / "native-engine/windows").glob("*.cs"))
+        # Compiler proof only, never shipped: the host core builds without WinForms or
+        # Drawing. The app stays one file because its updater copies and runs just the exe.
+        self.csharp("KnotNativeCore", core_sources(sources), None, "library")
         executable = self.csharp("Knot-Native-Preview", sources, "Knot.NativePreview.Program", "winexe")
         managed_crypto = self.csharp("KnotNativePairingBridgeChecks",
             sources + [self.input(ROOT / "native-engine/pairing/tests/ManagedCryptoChecks.cs")],
@@ -359,10 +362,11 @@ class Builder:
         visuals = self.visual_directory()
         visual_fixture = ROOT / "native-engine/windows/tests/NativeVisualFixtures.cs"
         button_checks = ROOT / "native-engine/windows/tests/PreviewButtonPaintChecks.cs"
-        visual_checks = self.csharp("KnotNativeVisualFixtures", sources + [visual_fixture, button_checks],
+        form_fixture = ROOT / "native-engine/windows/tests/PreviewFormFixture.cs"
+        visual_checks = self.csharp("KnotNativeVisualFixtures", sources + [visual_fixture, button_checks, form_fixture],
                                     "Knot.NativePreview.NativeVisualFixtures", "exe")
         brand_icon = self.input(ROOT / "Assets/Brand/AppIcon.ico")
-        visual_inputs = [*sources, visual_fixture, button_checks, brand_icon]
+        visual_inputs = [*sources, visual_fixture, button_checks, form_fixture, brand_icon]
         self.run("native-ui-visual-checks", [visual_checks, "--output", visuals, "--brand-icon", brand_icon],
                  timeout=180, command_inputs=[self.input(path) for path in visual_inputs])
         visual_record = self.record_visual_checks(visuals, visual_inputs)

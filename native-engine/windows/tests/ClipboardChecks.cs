@@ -143,7 +143,7 @@ namespace Knot.NativePreview
             using (TerminalStatusMediaFactory media = new TerminalStatusMediaFactory())
             using (HostServer host = new HostServer(IPAddress.Loopback, 0, media, new ClipboardFaultInput(failAt), true,
                 null, true, Stopwatch.GetTimestamp, "Synthetic clipboard", syntheticRegisteredDevices: true,
-                syntheticClipboard: new SyntheticClipboard()))
+                syntheticClipboard: new SyntheticClipboard(), shell: new WindowsShellAdapters()))
             {
                 string offer = RecoveryNumberOffer(host); ++tlsFixtures;
                 using (TlsClient client = new TlsClient(host, OfferedPin(offer)))

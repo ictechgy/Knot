@@ -11,20 +11,6 @@ using IDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 
 namespace Knot.NativePreview
 {
-    // The input session creates this lease only for its ordered, single-use nonce.
-    // IsActive remains true after ReleaseLeft until the handoff is disposed/revoked.
-    internal interface IExplorerDragInputLease : IDisposable
-    {
-        int X { get; }
-        int Y { get; }
-        bool IsActive { get; }
-        bool Nudge();
-        bool ReleaseLeft();
-        // Cancel the source OLE operation with an owned Escape down/up before
-        // releasing the owned button. Also required when window creation fails.
-        bool CancelDrag();
-    }
-
     internal static class WindowsDragBridge
     {
         private static int running;

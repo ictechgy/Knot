@@ -2,15 +2,17 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Windows.Forms;
 
 namespace Knot.NativePreview
 {
-    internal interface IClipboardText
+    // The one production implementation of the core's shell contracts.
+    internal sealed class WindowsShellAdapters : IHostShellAdapters
     {
-        uint Sequence { get; }
-        string ReadText();
-        void WriteText(string text);
+        public IHostClipboardSession OpenClipboard(Action<byte> shortcut, Func<bool> authorized, IClipboardText text)
+        { return new ClipboardBridge(shortcut, authorized, text ?? new WindowsClipboardText()); }
+        public string[] CaptureExplorerDrag(IExplorerDragInputLease lease, Func<bool> active)
+        { return WindowsDragBridge.Capture(lease, active); }
+        public void CopyInvitation(string invitation) { SecretClipboard.CopyOwnInvitation(invitation); }
     }
     // Only an OS resource temporarily unavailable is retriable. Malformed,
     // oversized content remains a permanent gesture failure. A format absent
@@ -59,7 +61,7 @@ namespace Knot.NativePreview
             SecretClipboard.CopyOwnInvitation(text);
         }
     }
-    internal sealed class ClipboardBridge : IDisposable
+    internal sealed class ClipboardBridge : IHostClipboardSession
     {
         private static int staOwned;
         private readonly object gate = new object();
@@ -72,7 +74,7 @@ namespace Knot.NativePreview
         internal ClipboardBridge(Action<byte> shortcut, Func<bool> authorized) : this(shortcut, authorized, new WindowsClipboardText()) { }
         internal ClipboardBridge(Action<byte> shortcut, Func<bool> authorized, IClipboardText clipboard)
         { this.shortcut = shortcut; this.authorized = authorized; this.clipboard = clipboard; }
-        internal void Handle(byte[] payload)
+        public void Handle(byte[] payload)
         {
             ClipboardRequest request = ClipboardProtocol.Request(payload);
             lock (gate)
@@ -144,11 +146,11 @@ namespace Knot.NativePreview
             }
         }
         internal bool IsBusy { get { lock (gate) return busy; } }
-        internal bool TryTake(out byte[] result)
+        public bool TryTake(out byte[] result)
         {
             lock (gate) { result = response; response = null; return result != null && !disposed && authorized(); }
         }
-        internal void Cancel() { lock (gate) { ++generation; response = null; } }
+        public void Cancel() { lock (gate) { ++generation; response = null; } }
         public void Dispose() { lock (gate) { disposed = true; response = null; } }
     }
 }

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,7 +15,10 @@ sys.dont_write_bytecode = True
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(REPO_ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+from native_build import windows_toolchains
 from scripts.harness import EXIT_LOOP_BREAK, ensure_no_symlinks_under, load_policy, swift_checks
 from scripts.harness.__main__ import main as harness_main
 from scripts.harness.checks import (
@@ -536,6 +540,40 @@ class KnotNativeHarnessTests(unittest.TestCase):
             res_empty = verify_evidence_dir(root, run_dir, require_clean=True)
             self.assertEqual(res_empty["status"], "FAIL")
             self.assertTrue(any("non-empty" in e for e in res_empty["errors"]))
+
+
+class WindowsCoreAssemblyTests(unittest.TestCase):
+    def test_core_assembly_is_exactly_the_policy_core_ring(self):
+        rings = load_policy(REPO_ROOT)["boundaries"]
+        shell = set(rings["windowsUiAllowlist"]) | set(rings["windowsOsShellAdapterAllowlist"])
+        self.assertEqual(windows_toolchains.WINDOWS_SHELL_SOURCES, shell)
+        sources = sorted((REPO_ROOT / "native-engine/windows").glob("*.cs"))
+        core = windows_toolchains.core_sources(sources)
+        self.assertEqual({p.name for p in sources} - {p.name for p in core}, shell)
+        self.assertIn("NativeHost.cs", {p.name for p in core})
+
+    def test_only_the_core_library_compiles_without_ui_references(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Microsoft.NET/Framework64/v4.0.30319").mkdir(parents=True)
+            (root / "Microsoft.NET/Framework64/v4.0.30319/csc.exe").write_bytes(b"INERT")
+            (root / "Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8").mkdir(parents=True)
+            runs = []
+            builder = types.SimpleNamespace(output=root, input=lambda path: path,
+                                            run=lambda label, argv, **_: runs.append([str(a) for a in argv]))
+            with mock.patch.dict(os.environ, {"ProgramFiles(x86)": tmp, "SystemRoot": tmp}):
+                def compile_as(main, target):
+                    return windows_toolchains.run_csharp(builder, root, "Out", [root / "A.cs"], main, target, lambda path: None)
+                self.assertEqual(compile_as(None, "library"), root / "Out.dll")
+                self.assertEqual(compile_as("Knot.Main", "exe"), root / "Out.exe")
+            library, program = runs
+            names = [[Path(a).name for a in argv if a.startswith("/reference:")] for argv in runs]
+            self.assertEqual(names[0], ["mscorlib.dll", "System.dll", "System.Core.dll", "System.Security.dll"])
+            self.assertEqual(names[1], names[0] + ["System.Drawing.dll", "System.Windows.Forms.dll"])
+            # Without both flags csc would add its default references by itself.
+            self.assertTrue({"/noconfig", "/nostdlib+", "/target:library"} <= set(library))
+            self.assertFalse([a for a in library if a.startswith("/main:")])
+            self.assertIn("/main:Knot.Main", program)
 
 
 if __name__ == "__main__":
