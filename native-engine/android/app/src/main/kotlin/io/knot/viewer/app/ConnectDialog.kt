@@ -68,7 +68,7 @@ fun ConnectDialog(controller: ViewerController, onClose: () -> Unit) {
         else -> null
     }
 
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth().imePadding(), MaterialTheme.shapes.extraLarge) {
             Column {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(12.dp)) {
