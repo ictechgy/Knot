@@ -24,7 +24,7 @@ Built on the **Inverse Trust Pyramid** (Architecture/Types/Module Boundaries > D
   - `doctor`: clean toolchain & output path safety; `.build/` symlink blocks `package`/`check_source_checkout`.
   - `encoding` & `diff`: UTF-8, no BOM/CR/NUL, final LF, `git diff --check`.
   - `syntax`: Python `ast.parse`/`compile`, Swift `swiftc -frontend -parse` (macOS), C++ `-Wall -Wextra -Werror` + ASan/UBSan.
-  - `boundaries`: 3-ring import isolation (`KnotNativeCore` no AppKit/SwiftUI/Security; `KnotNativeApple`, `KnotNativeHost` and non-UI `KnotNativePreview` no AppKit/SwiftUI; Windows `core_host` no `System.Windows.Forms`/`System.Drawing`; frozen `os_shell_adapters` allowlist).
+  - `boundaries`: 3-ring import isolation (`KnotNativeCore` no AppKit/SwiftUI/Security; `KnotNativeApple`, `KnotNativeHost` and non-UI `KnotNativePreview` no AppKit/SwiftUI; Windows `core_host` no `System.Windows.Forms`/`System.Drawing`; frozen `os_shell_adapters` allowlist; Android `:core` no `android.*`/`androidx.*`).
   - `ratchet`: New-file caps (450 prod / 650 test / 350 harness-py), grandfathered ceiling non-increase on HEAD files, and `synthetic`/`fixtureMode` prod hook ratchet.
   - `contracts`: `native-engine/contracts/invariants.json` platform-bound constants + `docs/specs/*.md` card schema & invariant ID coverage.
   - `anti-weakening`: Semantic comparison against base `scripts/harness/policy.json` (bootstrap-safe on initial introduction) blocking loosened ceilings, expanded allowlists, or weakened loop limits.

@@ -138,3 +138,46 @@ jobs:
                   cmd = [*base, *ui, f"/target:{target}", f"/main:{main_cls}", f"/out:{out / exe}", *extra, *(str(p) for p in srcs)]
                   print(f"Compiling {exe} ({len(srcs)} files)...", flush=True)
                   subprocess.run(cmd, check=True)
+  android-build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Pinned toolchain (the image's JDK 17, Gradle by SHA-256, exact SDK, NDK and CMake)
+        env:
+          GRADLE_VERSION: 8.11.1
+          GRADLE_SHA256: f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/javac"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gradle.zip" "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip"
+          echo "${GRADLE_SHA256}  $RUNNER_TEMP/gradle.zip" | sha256sum --check --strict
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-${GRADLE_VERSION}/bin" >> "$GITHUB_PATH"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" "cmake;3.22.1" > /dev/null
+          test -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+      - name: Pure Kotlin core unit tests and live TLS loopback E2E
+        working-directory: native-engine/android
+        run: gradle --no-daemon --console=plain :core:test
+      - name: SPAKE2 library for the host JVM (pinned BoringSSL, OPENSSL_NO_ASM)
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake_bin="$ANDROID_HOME/cmake/3.22.1/bin"
+          "$cmake_bin/cmake" -S native-engine/android/pairing-jni/src/main/cpp -B build/native-engine/android/host-jni -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$cmake_bin/ninja" -DCMAKE_BUILD_TYPE=Release
+          "$cmake_bin/cmake" --build build/native-engine/android/host-jni --target knot_pairing_jni
+          test -f build/native-engine/android/host-jni/libknot_pairing_jni.so
+      - name: SPAKE2 through JNI, the encrypted store, and the debug APK with the NDK library
+        working-directory: native-engine/android
+        run: |
+          gradle --no-daemon --console=plain :pairing-jni:test
+          gradle --no-daemon --console=plain :media:compileDebugKotlin :media:testDebugUnitTest :app:assembleDebug
+      - name: The build left nothing in the sources
+        run: |
+          git status --porcelain --ignored native-engine
+          test -z "$(git status --porcelain --ignored native-engine)"

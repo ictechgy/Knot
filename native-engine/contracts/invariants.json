@@ -226,7 +226,7 @@
       "id": "TRUST-PORT",
       "value": 48635,
       "kind": "int",
-      "platforms": ["macos", "windows"],
+      "platforms": ["macos", "windows", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
@@ -235,18 +235,23 @@
         "windows": {
           "file": "native-engine/windows/TrustedDevices.cs",
           "pattern": "\\bPort\\s*=\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/TrustedReconnectClient.kt",
+          "pattern": "const\\s+val\\s+PORT\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/TrustedReconnectTests.swift",
-        "native-engine/windows/tests/LiveTrustResumeChecks.cs"
+        "native-engine/windows/tests/LiveTrustResumeChecks.cs",
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/AndroidLoopbackE2ETests.kt"
       ]
     },
     {
       "id": "TRUST-MAX-DEVICES",
       "value": 16,
       "kind": "int",
-      "platforms": ["macos", "windows"],
+      "platforms": ["macos", "windows", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativePreview/TrustedDevices.swift",
@@ -255,11 +260,16 @@
         "windows": {
           "file": "native-engine/windows/TrustedDevices.cs",
           "pattern": "count\\s*>\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/SavedHost.kt",
+          "pattern": "const\\s+val\\s+MAXIMUM_HOSTS\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/NativeDeviceKeychainTests.swift",
-        "native-engine/windows/tests/LiveTrustResumeChecks.cs"
+        "native-engine/windows/tests/LiveTrustResumeChecks.cs",
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
       ]
     },
     {
@@ -355,7 +365,7 @@
       "id": "ENROLL-PORT",
       "value": 48632,
       "kind": "int",
-      "platforms": ["macos", "windows"],
+      "platforms": ["macos", "windows", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/EnrollmentProtocol.swift",
@@ -364,18 +374,23 @@
         "windows": {
           "file": "native-engine/windows/EnrollmentProtocol.cs",
           "pattern": "\\bPort\\s*=\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/EnrollmentWire.kt",
+          "pattern": "const\\s+val\\s+ENROLLMENT_PORT\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/EnrollmentProtocolTests.swift",
-        "native-engine/windows/tests/EnrollmentChecks.cs"
+        "native-engine/windows/tests/EnrollmentChecks.cs",
+        "native-engine/android/pairing-jni/src/test/kotlin/io/knot/viewer/pairing/PairingJniIntegrationTests.kt"
       ]
     },
     {
       "id": "DISCOVERY-PORT",
       "value": 48633,
       "kind": "int",
-      "platforms": ["macos", "windows"],
+      "platforms": ["macos", "windows", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/EnrollmentProtocol.swift",
@@ -384,11 +399,16 @@
         "windows": {
           "file": "native-engine/windows/EnrollmentProtocol.cs",
           "pattern": "\\bDiscoveryPort\\s*=\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/EnrollmentWire.kt",
+          "pattern": "const\\s+val\\s+DISCOVERY_PORT\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/EnrollmentProtocolTests.swift",
-        "native-engine/windows/tests/EnrollmentChecks.cs"
+        "native-engine/windows/tests/EnrollmentChecks.cs",
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
       ]
     },
     {
@@ -673,45 +693,105 @@
       "id": "MOBILE-DOUBLE-TAP-MS",
       "value": 250,
       "kind": "int",
-      "platforms": ["macos"],
+      "platforms": ["macos", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/MobileInputTranslator.swift",
           "pattern": "static\\s+let\\s+doubleTapMilliseconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/MobileTouchTranslator.kt",
+          "pattern": "const\\s+val\\s+DOUBLE_TAP_MILLISECONDS\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
-        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift"
+        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift",
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
       ]
     },
     {
       "id": "MOBILE-LONG-PRESS-MS",
       "value": 500,
       "kind": "int",
-      "platforms": ["macos"],
+      "platforms": ["macos", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/MobileInputTranslator.swift",
           "pattern": "static\\s+let\\s+longPressMilliseconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/MobileTouchTranslator.kt",
+          "pattern": "const\\s+val\\s+LONG_PRESS_MILLISECONDS\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
-        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift"
+        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift",
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
       ]
     },
     {
       "id": "MOBILE-TRACKPAD-MAX-SENSITIVITY",
       "value": 4,
       "kind": "int",
-      "platforms": ["macos"],
+      "platforms": ["macos", "android"],
       "bindings": {
         "macos": {
           "file": "native-engine/macos/Sources/KnotNativeCore/MobileInputTranslator.swift",
           "pattern": "static\\s+let\\s+maximumSensitivity\\s*:\\s*Double\\s*=\\s*([0-9_]+)"
+        },
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/MobileTouchTranslator.kt",
+          "pattern": "const\\s+val\\s+MAXIMUM_SENSITIVITY\\s*=\\s*([0-9_]+)"
         }
       },
       "testRefs": [
-        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift"
+        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift",
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
+      ]
+    },
+    {
+      "id": "ANDROID-MAX-ADDRESSES",
+      "value": 4,
+      "kind": "int",
+      "platforms": ["android"],
+      "bindings": {
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/EndpointRoutePlanner.kt",
+          "pattern": "const\\s+val\\s+MAXIMUM_ADDRESSES\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
+      ]
+    },
+    {
+      "id": "ANDROID-SILENCE-BUDGET",
+      "value": 10,
+      "kind": "int",
+      "platforms": ["android"],
+      "bindings": {
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/MobileSessionPolicy.kt",
+          "pattern": "const\\s+val\\s+SILENCE_SECONDS\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
+      ]
+    },
+    {
+      "id": "ANDROID-HOST-CAPS-VERSION",
+      "value": 1,
+      "kind": "int",
+      "platforms": ["android"],
+      "bindings": {
+        "android": {
+          "file": "native-engine/android/core/src/main/kotlin/io/knot/viewer/core/WireProtocol.kt",
+          "pattern": "const\\s+val\\s+WIRE_VERSION\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/android/core/src/test/kotlin/io/knot/viewer/core/WireProtocolTests.kt"
       ]
     }
   ]

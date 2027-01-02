@@ -18,8 +18,8 @@ from .static_rules import (
     check_wire_error_parity,
 )
 
-TEXT_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py", ".yml", ".yaml", ".json", ".md"}
-CODE_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py"}
+TEXT_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py", ".yml", ".yaml", ".json", ".md", ".kt", ".kts", ".xml"}
+CODE_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py", ".kt"}
 SYNTHETIC_HOOK_RE = re.compile(
     r"\b(synthetic[A-Za-z0-9_]*|fixtureMode|Fixture[A-Za-z0-9_]*|simulated[A-Za-z0-9_]*)\b"
 )
@@ -27,6 +27,9 @@ SYNTHETIC_HOOK_RE = re.compile(
 SWIFT_IMPORT_RE = re.compile(r"^\s*(?:@\w+(?:\([^)\n]*\))?\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?import\s+(?:typealias|struct|class|enum|protocol|let|var|func)?\s*([A-Za-z0-9_]+)", re.M)
 # macOS targets next to the Preview root that never show UI, so they have no allowlist.
 NON_UI_TARGETS = ("KnotNativeApple", "KnotNativeHost")
+# The Android module that stays plain JVM. Qualified uses without an import count too.
+ANDROID_CORE_ROOT = "native-engine/android/core"
+ANDROID_REF_RE = re.compile(r"(?<![\w.])androidx?\.\w+")
 FENCED_JSON_RE = re.compile(r"```json\s*\n(.*?)\n```", re.S)
 
 
@@ -164,6 +167,11 @@ def check_boundaries(root, policy):
             for ref in win_forbidden:
                 if ref in txt:
                     errors.append(f"{rel}: forbidden WinForms/Drawing ref '{ref}' in core Windows file")
+    # 4. Android :core ring (pure Kotlin/JVM; Android types stay in :pairing-jni, :media and :app)
+    for p in sorted((root / ANDROID_CORE_ROOT).rglob("*.kt")):
+        rel = p.relative_to(root).as_posix()
+        for ref in sorted(set(ANDROID_REF_RE.findall(p.read_text(encoding="utf-8")))):
+            errors.append(f"{rel}: forbidden Android ref '{ref}' in pure Kotlin :core")
     return errors
 
 
@@ -178,7 +186,7 @@ def check_ratchets(root, policy):
             continue
         n = len(p.read_bytes().splitlines())
         is_harness = rel.startswith("scripts/harness/")
-        is_test = ("/Tests/" in rel or "/tests/" in rel or "_test." in rel or p.name.startswith("test_") or "/VisualFixtures/" in rel)
+        is_test = ("/Tests/" in rel or "/tests/" in rel or "/src/test/" in rel or "_test." in rel or p.name.startswith("test_") or "/VisualFixtures/" in rel)
         cap = caps["harnessPython"] if is_harness else (caps["test"] if is_test else caps["production"])
         if rel in ceilings:
             if n > ceilings[rel]:

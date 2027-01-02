@@ -249,6 +249,35 @@ class KnotNativeHarnessTests(unittest.TestCase):
                 self.assertIn("'AppKit' in KnotNativeApple", errs[0])
                 self.assertIn("'SwiftUI' in KnotNativeHost", errs[1])
 
+    def test_kotlin_is_checked_like_other_code_and_android_core_stays_pure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, policy = _make_fixture_repo(tmp)
+            android, caps = root / "native-engine/android", policy["lineCaps"]
+            core, tests, app = (android / d for d in ("core/src/main/kotlin", "core/src/test/kotlin", "app/src/main/kotlin"))
+            for folder in (core, tests, app):
+                folder.mkdir(parents=True)
+            good = "package io.knot.viewer.core\nimport javax.net.ssl.SSLSocket\nval android = io.android.name\n"
+            (core / "Good.kt").write_text(good, encoding="utf-8")
+            (app / "Main.kt").write_text("import android.os.Bundle\nimport androidx.activity.ComponentActivity\n", encoding="utf-8")
+            (tests / "LongTests.kt").write_text("// line\n" * caps["test"], encoding="utf-8")
+            self.assertEqual(check_boundaries(root, policy), [])
+            self.assertEqual(check_ratchets(root, policy)[0], [])
+            for form in ("import android.util.Log", "  import androidx.core.view.ViewCompat as V", "val x = android.os.Build.MODEL"):
+                for folder in (core, tests):
+                    (folder / "Bad.kt").write_text(form + "\n", encoding="utf-8")
+                    errs = check_boundaries(root, policy)
+                    self.assertEqual(len(errs), 1, (form, errs))
+                    self.assertIn("in pure Kotlin :core", errs[0])
+                    (folder / "Bad.kt").unlink()
+            (core / "Long.kt").write_text("// line\n" * (caps["production"] + 1), encoding="utf-8")
+            (tests / "LongTests.kt").write_text("// line\n" * (caps["test"] + 1), encoding="utf-8")
+            self.assertEqual(len(check_ratchets(root, policy)[0]), 2)
+            for name in ("core/Bad.kt", "build.gradle.kts", "app/AndroidManifest.xml"):
+                (android / name).write_bytes(b"\xef\xbb\xbf// bad\r\n")
+                errs = check_encoding(root, policy)
+                self.assertTrue(errs and all(name in e for e in errs), (name, errs))
+                (android / name).unlink()
+
     def test_swift_typecheck_builds_targets_in_dependency_order_and_stops_on_failure(self):
         order = ["swift-typecheck-core", "swift-typecheck-apple", "swift-typecheck-host",
                  "swift-typecheck-preview", "swift-typecheck-tests"]
