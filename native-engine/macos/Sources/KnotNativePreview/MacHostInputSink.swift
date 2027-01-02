@@ -51,9 +51,9 @@ struct LiveMacHostInputPoster: MacHostInputPosting {
             }
         case .move(let point): built = add(mouse(.mouseMoved, point, .left))
         case .drag(let button, let point): built = add(mouse(Self.types(button).drag, point, button))
-        case .button(let button, let down, let point):
+        case .button(let button, let down, let point, let clickCount):
             let event = mouse(down ? Self.types(button).down : Self.types(button).up, point, button)
-            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.setIntegerValueField(.mouseEventClickState, value: Int64(clickCount))
             built = add(event)
         case .scroll(let vertical, let horizontal):
             built = add(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
@@ -83,20 +83,36 @@ struct LiveMacHostInputPoster: MacHostInputPosting {
     }
 }
 
+/// What the host server needs from an injector.
+protocol MacHostInputInjecting: AnyObject, Sendable {
+    func start(bounds: HostDisplayBounds) throws(HostErrorCode)
+    func accept(_ packet: HostClientPacket) throws(HostErrorCode)
+    /// Releases everything the session still holds. Safe to call at any time.
+    @discardableResult func stop() -> Bool
+}
+
 /// Injects one viewer session's input. Construction checks and posts nothing.
 /// Every way out (stop, failure or deinit) releases what the session still holds.
-final class MacHostInputSink: Sendable {
+final class MacHostInputSink: MacHostInputInjecting {
     private static let releaseAttempts = 3
 
     private let poster: any MacHostInputPosting
+    private let accessibilityCheck: @Sendable () -> Bool
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let session = Mutex<HostInputState?>(nil)
 
-    init(poster: any MacHostInputPosting = LiveMacHostInputPoster()) { self.poster = poster }
+    /// `accessibilityCheck` defaults to the poster's own permission.
+    init(poster: any MacHostInputPosting = LiveMacHostInputPoster(), accessibilityCheck: (@Sendable () -> Bool)? = nil,
+         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+        self.poster = poster
+        self.accessibilityCheck = accessibilityCheck ?? { poster.isTrusted() }
+        self.now = now
+    }
     deinit { stop() }
 
     /// Throws `.input` when Accessibility permission is missing.
     func start(bounds: HostDisplayBounds) throws(HostErrorCode) {
-        guard poster.isTrusted() else { throw .input }
+        guard accessibilityCheck() else { throw .input }
         let started = session.withLock { current in
             guard current == nil else { return false }
             current = HostInputState(bounds: bounds)
@@ -106,16 +122,20 @@ final class MacHostInputSink: Sendable {
     }
 
     /// A failed injection ends input delivery, so later events cannot act on a
-    /// desktop that missed an earlier one.
+    /// desktop that missed an earlier one. macOS drops events silently once the
+    /// permission is gone, so it is read again for every packet (about 10 µs);
+    /// the viewer's heartbeat makes an idle session notice too.
     func accept(_ packet: HostClientPacket) throws(HostErrorCode) {
         let failure: HostErrorCode? = session.withLock { current in
             guard let held = current else { return .closed }
             // Commit only after posting: a refused key-down was never held, and a
             // refused key-up still is.
             var next = held
-            let posted = packet == .releaseAll ? release(&next) : next.apply(packet).allSatisfy(poster.post)
+            let permitted = accessibilityCheck()
+            let posted = permitted && (packet == .releaseAll
+                ? release(&next) : next.apply(packet, now: now()).allSatisfy(poster.post))
             if posted { current = next; return nil }
-            if packet != .releaseAll { next = held; _ = release(&next) }
+            if !permitted || packet != .releaseAll { next = held; _ = release(&next) }
             current = nil
             return .input
         }

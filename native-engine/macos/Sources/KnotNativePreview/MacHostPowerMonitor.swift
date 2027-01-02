@@ -25,9 +25,15 @@ struct LiveMacHostPowerSystem: MacHostPowerSystem {
     func sessionDictionary() -> [String: Any]? { CGSessionCopyCurrentDictionary() as? [String: Any] }
 }
 
+/// What the host server needs from the power and login session.
+protocol MacHostPowerObserving: Sendable {
+    @discardableResult func setKeepAwake(_ active: Bool) -> Bool
+    func isScreenLocked() -> Bool
+}
+
 /// Keeps the Mac reachable while sharing (the display may still sleep) and
 /// answers whether its desktop can be captured. Construction makes no OS call.
-final class MacHostPowerMonitor: Sendable {
+final class MacHostPowerMonitor: MacHostPowerObserving {
     private let system: any MacHostPowerSystem
     private let assertion = Mutex<IOPMAssertionID?>(nil)
 

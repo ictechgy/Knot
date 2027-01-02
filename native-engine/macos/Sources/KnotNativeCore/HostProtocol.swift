@@ -207,6 +207,40 @@ public enum HostPointerAction: Sendable, Equatable {
     }
 }
 
+public extension Packet {
+    static let maximumClientInputBytes = 1024
+
+    /// The host's counterpart of `serverHeader`: bounds a viewer's packet before
+    /// anything is allocated for it. Hello comes first and only once.
+    static func clientHeader(_ bytes: Data, expectsHello: Bool) throws(HostErrorCode) -> (kind: Kind, size: Int) {
+        guard bytes.count == 5, let kind = Kind(rawValue: bytes.readBE(UInt8.self, at: 0)) else { throw .protocol }
+        let size = Int(bytes.readBE(UInt32.self, at: 1))
+        switch kind {
+        case .hello where expectsHello: guard (1...HostHello.maximumBytes).contains(size) else { throw .protocol }
+        case .key, .text, .pointer, .wheel, .releaseAll, .heartbeat:
+            guard !expectsHello, size <= maximumClientInputBytes else { throw .protocol }
+        default: throw .protocol
+        }
+        return (kind, size)
+    }
+}
+
+/// Viewer packets admitted per second. A delivery burst after a network stall
+/// passes; sustained abuse does not. Same budget as the Windows host.
+public struct HostInputRateLimiter: Sendable {
+    public static let perSecond = 500.0, burst = 1000.0
+    private var tokens = HostInputRateLimiter.burst
+    private var last: ContinuousClock.Instant?
+    public init() {}
+    public mutating func admit(now: ContinuousClock.Instant) -> Bool {
+        if let last, now > last { tokens = min(Self.burst, tokens + (now - last) / .seconds(1) * Self.perSecond) }
+        last = max(last ?? now, now)
+        guard tokens >= 1 else { return false }
+        tokens -= 1
+        return true
+    }
+}
+
 /// Viewer input after the handshake, validated to the same bounds as `Input`.
 public enum HostClientPacket: Sendable, Equatable {
     case key(scan: UInt16, extended: Bool, down: Bool)

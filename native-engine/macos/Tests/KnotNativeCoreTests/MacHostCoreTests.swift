@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreVideo
 import Foundation
 import IOKit.pwr_mgt
+import Synchronization
 import Testing
 import VideoToolbox
 @testable import KnotNativeCore
@@ -214,6 +215,40 @@ private func avcc(_ nals: [Data], lengthBytes: Int = 4) -> Data {
     }
 }
 
+@Test func clientHeadersAreBoundedBeforeAnyAllocation() throws {
+    func header(_ kind: UInt8, _ size: UInt32) -> Data { var data = Data([kind]); data.appendBE(size); return data }
+    for packet in [try Input.key(down: true, scan: 1, extended: false), try Input.text("a"), Packet(kind: .heartbeat)] {
+        let parsed = try Packet.clientHeader(packet.encoded.prefix(5), expectsHello: false)
+        #expect(parsed.kind == packet.kind && parsed.size == packet.payload.count)
+    }
+    #expect(try Packet.clientHeader(header(1, 4096), expectsHello: true).size == 4096)
+    let bad: [(Data, Bool)] = [(header(1, 0), true), (header(1, 4097), true), (header(1, 10), false), (header(0x25, 0), true),
+        (header(0x21, 1025), false), (header(0x20, .max), false), (header(3, 18), false), (header(0x30, 17), false),
+        (header(0xee, 0), false), (Data([0x25, 0, 0, 0]), false)]
+    for (bytes, hello) in bad {
+        #expect(throws: HostErrorCode.protocol, "\(Array(bytes))") { _ = try Packet.clientHeader(bytes, expectsHello: hello) }
+    }
+}
+
+@Test func inputRateAllowsABurstButNotAFlood() {
+    var limiter = HostInputRateLimiter()
+    func admitted(of count: Int, at seconds: Double) -> Int { (0..<count).count { _ in limiter.admit(now: at(seconds)) } }
+    #expect(admitted(of: 1100, at: 0) == 1000)
+    #expect(admitted(of: 600, at: 1) == 500)
+    #expect(admitted(of: 1, at: 0.5) == 0) // a clock that went back earns nothing
+    #expect(admitted(of: 1100, at: 900) == 1000)
+}
+
+@Test func capsLockReachesTheHostButStaysLocalInTheViewer() throws {
+    #expect(WindowsScanCodes.macKeyCode(scan: 0x3a, extended: false) == 57 && WindowsScanCodes.macKeyCode(scan: 0x3a, extended: true) == nil)
+    var state = try inputState()
+    #expect(state.apply(.key(scan: 0x3a, extended: false, down: true)) == [HostInputEffect(.key(code: 57, down: true, isRepeat: false))])
+    #expect(state.releaseAll() == [up(57)])
+    for textMode in [true, false] {
+        #expect(MacKeyboardRouting.route(keyCode: 57, modifiers: [], textMode: textMode, hasMarkedText: false, ownsPhysicalDown: false) == .localCapsLock)
+    }
+}
+
 @Test func scanCodesReverseToTheSameMacKey() {
     for (code, entry) in WindowsScanCodes.map {
         #expect(WindowsScanCodes.macKeyCode(scan: entry.0, extended: entry.1) == code)
@@ -273,6 +308,48 @@ private func key(_ code: UInt16, down: Bool) throws -> HostClientPacket {
     let chunks = HostInputState.chunks(text)
     #expect(chunks.joined() == text && chunks.allSatisfy { $0.utf16.count <= HostInputState.textChunkUnits })
     #expect(chunks[0] == String(repeating: "a", count: 19))
+}
+
+/// Click counts of every button event, in order.
+private func clickCounts(_ effects: [HostInputEffect]) -> [Int] {
+    effects.compactMap { if case .button(_, _, _, let count) = $0.action { count } else { nil } }
+}
+
+@Test func inputStateCountsClicksLikeALocalMouse() throws {
+    // One wire unit is about 0.029 points here, so 100 units stay within 5 points.
+    func run(_ steps: [(HostPointerAction, UInt16, Double)]) throws -> [Int] {
+        var state = try inputState()
+        return clickCounts(steps.flatMap { state.apply(.pointer($0.0, x: $0.1, y: 0), now: at($0.2)) })
+    }
+    let l = HostPointerAction.down(.left), u = HostPointerAction.up(.left)
+    #expect(try run([(l, 0, 0), (u, 0, 0.05), (.move, 90, 0.1), (l, 100, 0.2), (u, 100, 0.25), (l, 0, 0.6), (u, 0, 0.7)]) == [1, 1, 2, 2, 3, 3])
+    #expect(try run([(l, 0, 0), (u, 0, 0.1), (l, 0, 0.5), (u, 0, 0.9), (l, 0, 1.01), (u, 0, 1.1)]) == [1, 1, 2, 2, 1, 1]) // press to press
+    #expect(try run([(l, 0, 0), (u, 0, 0.1), (l, 300, 0.2), (u, 300, 0.3)]) == [1, 1, 1, 1]) // another spot
+    #expect(try run([(l, 0, 0), (u, 0, 0.1), (.move, 300, 0.15), (.move, 0, 0.2), (l, 0, 0.25)]) == [1, 1, 1]) // left and came back
+    #expect(try run([(l, 0, 0), (u, 0, 0.1), (.down(.right), 0, 0.2), (.up(.right), 0, 0.3), (l, 0, 0.4)]) == [1, 1, 1, 1, 1])
+    #expect(try run([(l, 0, 1), (u, 0, 1.1), (l, 0, 0.9)]) == [1, 1, 1]) // a clock that went back
+    // A double-click drag selects words: its release still ends press number two.
+    #expect(try run([(l, 0, 0), (u, 0, 0.1), (l, 0, 0.2), (.move, 900, 0.3), (u, 900, 0.4), (l, 900, 0.45)]) == [1, 1, 2, 2, 1])
+
+    var state = try inputState()
+    for step in [l, u, l] { _ = state.apply(.pointer(step, x: 0, y: 0), now: at(0)) }
+    #expect(clickCounts(state.releaseAll()) == [2])
+    #expect(clickCounts(state.apply(.pointer(l, x: 0, y: 0), now: at(0.1))) == [1]) // a forced release starts over
+    let point = HostPoint(x: 1, y: 2)
+    let event = try #require(LiveMacHostInputPoster.events(for: HostInputEffect(.button(.left, down: true, point, clickCount: 2)))?.first)
+    #expect(event.getIntegerValueField(.mouseEventClickState) == 2)
+}
+
+@Test func horizontalWheelKeepsTheViewersSign() throws {
+    // AppKit's positive deltas mean up and left. CGEvent reads back the same signs.
+    let packet = try HostClientPacket(#require(Input.scroll(vertical: 3, horizontal: -5, precise: true)))
+    #expect(HostInputState.horizontalWheelSign == 1 && packet == .wheel(vertical: 36, horizontal: -60))
+    var state = try inputState()
+    let effect = try #require(state.apply(packet).first)
+    #expect(effect.action == .scroll(verticalPixels: 3, horizontalPixels: -5))
+    let event = try #require(LiveMacHostInputPoster.events(for: effect)?.first)
+    #expect(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 3)
+    #expect(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == -5)
 }
 
 // MARK: Session lifecycle
@@ -458,6 +535,22 @@ private func up(_ code: UInt16) -> HostInputEffect { HostInputEffect(.key(code: 
     try sink?.accept(key(3, down: true))
     sink = nil
     #expect(poster.effects.last == up(3))
+}
+
+@Test func inputSinkNoticesRevokedAccessibility() throws {
+    let bounds = try HostDisplayBounds(x: 0, y: 0, width: 100, height: 100)
+    // Input, an idle heartbeat and an explicit release all notice it.
+    for packet in [HostClientPacket.text("a"), .heartbeat, .releaseAll] {
+        let poster = FakePoster(), permitted = Mutex(true)
+        let sink = MacHostInputSink(poster: poster, accessibilityCheck: { permitted.withLock { $0 } })
+        try sink.start(bounds: bounds)
+        try sink.accept(key(0, down: true))
+        permitted.withLock { $0 = false }
+        #expect(throws: HostErrorCode.input) { try sink.accept(packet) }
+        #expect(poster.effects.count == 2 && poster.effects.last == up(0))
+        #expect(throws: HostErrorCode.closed) { try sink.accept(.heartbeat) }
+        #expect(throws: HostErrorCode.input) { try sink.start(bounds: bounds) }
+    }
 }
 
 @Test func inputEventsCarryTheViewersStateWithoutPosting() throws {
