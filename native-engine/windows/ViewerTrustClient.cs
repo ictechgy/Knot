@@ -50,6 +50,7 @@ namespace Knot.NativePreview
         internal readonly string[] RecentAddresses;
         private readonly byte[] secret;
         internal string Address { get { return RecentAddresses[0]; } }
+        public override string ToString() { return HostName + " · " + Address; }
         internal ViewerTrustedDevice(string id, string hostName, string address, IList<string> recentAddresses, string certificateSHA256,
             byte[] secret, bool allowLoopback = false)
         {

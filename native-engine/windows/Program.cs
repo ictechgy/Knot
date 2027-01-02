@@ -281,7 +281,7 @@ namespace Knot.NativePreview
                     StartShareFromButton, delegate { session.StopShare(); }, ManageRegisteredDevices,
                     delegate { if (!session.HasServer) allowFiles.Checked = !allowFiles.Checked; },
                     delegate { if (!session.HasServer) allowAudio.Checked = !allowAudio.Checked; },
-                    Close);
+                    Close, delegate { RemoteViewerForm.Open(advertisedName, ownedIcon); });
                 qualityProfiles.SelectedIndexChanged += delegate { NativePreferences.Quality = qualityProfiles.SelectedIndex; };
                 updates = new NativeUpdates(); updates.Changed += delegate { OnUi(UpdateUpdaterPresentation); };
                 updates.StartAutomaticChecks(); UpdateUpdaterPresentation();
@@ -305,7 +305,7 @@ namespace Knot.NativePreview
                 closing = true;
                 if (trayIcon != null) { trayIcon.Dispose(); trayIcon = null; }
                 if (powerMonitor != null) { powerMonitor.Dispose(); powerMonitor = null; }
-                if (updates != null) updates.Dispose();
+                if (updates != null) updates.Dispose(); RemoteViewerForm.CloseOpen();
                 enrollmentCode.Text = ""; enrollmentCode.AccessibleName = "8자리 일회용 연결번호"; pin.Clear(); session.Shutdown();
             };
             FormClosed += delegate { lifecycleTimer.Dispose(); if (ownedIcon != null) { ownedIcon.Dispose(); ownedIcon = null; } };

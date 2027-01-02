@@ -293,7 +293,7 @@ class Builder:
         self.msvc("compile-native-media", [*common, "/LD", "/DKN_MEDIA_EXPORTS", *map(self.input, cpp),
                   "/Fe:" + str(self.output / "KnotNativeMedia.dll"), "/link", *libs])
         self.msvc("compile-native-codec-checks", [*common, *map(self.input, [media / "synthetic_codec_test.cpp",
-                  media / "encoder.cpp", media / "h264.cpp"]), "/Fe:" + str(self.output / "KnotNativeMediaSynthetic.exe"),
+                  media / "encoder.cpp", media / "decoder.cpp", media / "h264.cpp"]), "/Fe:" + str(self.output / "KnotNativeMediaSynthetic.exe"),
                   "/link", *libs])
         fixture = self.output / "synthetic.h264"
         fixture_record = self.output / "synthetic-codec.json"

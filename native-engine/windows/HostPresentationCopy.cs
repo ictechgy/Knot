@@ -47,6 +47,22 @@ namespace Knot.NativePreview
             return selected.FriendlyName + "  ·  " + selected.Address + (selected.IsOverlay ? "  ·  Tailscale" : "");
         }
 
+        internal static string TrayLabel(HostViewPhase phase, bool runPresent)
+        {
+            return phase == HostViewPhase.Sharing ? "Knot · Mac 연결됨"
+                : phase == HostViewPhase.RegisteredWaiting ? "Knot · 등록된 Mac 대기"
+                : phase == HostViewPhase.Invitation ? "Knot · 번호 연결 대기"
+                : runPresent ? "Knot · 연결 준비 중" : "Knot · 공유 꺼짐";
+        }
+
+        internal static string FlyoutLabel(HostViewPhase phase, bool runPresent)
+        {
+            return phase == HostViewPhase.Sharing ? "● Mac 연결됨"
+                : phase == HostViewPhase.RegisteredWaiting ? "● 등록된 Mac 대기"
+                : phase == HostViewPhase.Invitation ? "● 8자리 번호 대기"
+                : runPresent ? "● 연결 준비 중" : "○ 공유 꺼짐";
+        }
+
         internal static string HostIdentityText(string advertisedName, AdapterChoice selected)
         {
             return advertisedName + "\r\n" + (selected == null ? "연결 주소 없음" : selected.Address.ToString());

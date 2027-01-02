@@ -638,6 +638,36 @@
       "testRefs": [
         "native-engine/windows/tests/ViewerClientChecks.cs"
       ]
+    },
+    {
+      "id": "WIN-DECODER-MAX-FRAME-BYTES",
+      "value": 33177600,
+      "kind": "int",
+      "platforms": ["windows"],
+      "bindings": {
+        "windows": {
+          "file": "native-engine/windows/ViewerNativeDecoder.cs",
+          "pattern": "const\\s+int\\s+MaximumPictureBytes\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/windows/tests/ViewerSessionChecks.cs"
+      ]
+    },
+    {
+      "id": "WIN-VIEWER-MAX-QUEUED-INPUT",
+      "value": 256,
+      "kind": "int",
+      "platforms": ["windows"],
+      "bindings": {
+        "windows": {
+          "file": "native-engine/windows/ViewerInputPump.cs",
+          "pattern": "const\\s+int\\s+MaximumQueued\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/windows/tests/ViewerSessionChecks.cs"
+      ]
     }
   ]
 }

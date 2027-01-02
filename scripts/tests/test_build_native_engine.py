@@ -32,7 +32,7 @@ def inert_reconfiguration_codec():
             units.append(dict(sequence=sequence, offset=sequence - 1, length=1, flags=int(index == 0),
                 timestampMicros=1000000 + epoch * 1000000 + index * 1000000 // fps, epoch=epoch))
     return dict(v=1, synthetic=True, captureInvoked=False, hardwareEncoder=False, codec="h264-annexb",
-        frames=36, keyframes=3, parserChecks=True, reconfigurationFixture=True, drainChecks=True,
+        frames=36, keyframes=3, parserChecks=True, decoderChecks=True, decodedFrames=36, reconfigurationFixture=True, drainChecks=True,
         emptyDrainChecks=True, segments=segments, accessUnits=units)
 
 
@@ -53,10 +53,10 @@ class CompilerAndCodecAdmissionTests(unittest.TestCase):
             fixture = Path(folder) / "inert.h264"; fixture.write_bytes(b"not executed")
             valid = dict(v=1, synthetic=True, captureInvoked=False, hardwareEncoder=False,
                          codec="h264-annexb", width=320, height=180, fps=30,
-                         bitrate=2000000, frames=120, keyframes=2, parserChecks=True)
+                         bitrate=2000000, frames=120, keyframes=2, parserChecks=True, decoderChecks=True, decodedFrames=120)
             native.validate_codec_fixture(valid, fixture, 320, 180, 30, 120, 2000000)
             for delta in [dict(captureInvoked=True), dict(width=1920), dict(frames=True),
-                          dict(keyframes=1), dict(parserChecks=False), dict(synthetic=False)]:
+                          dict(keyframes=1), dict(parserChecks=False), dict(synthetic=False), dict(decoderChecks=False), dict(decodedFrames=119)]:
                 with self.subTest(delta=delta), self.assertRaises(ValueError):
                     native.validate_codec_fixture(dict(valid, **delta), fixture, 320, 180, 30, 120, 2000000)
 
@@ -75,7 +75,7 @@ class CompilerAndCodecAdmissionTests(unittest.TestCase):
             valid = inert_reconfiguration_codec()
             native.validate_reconfiguration_fixture(valid, fixture)
             changes = [lambda r: r.update(captureInvoked=True), lambda r: r.update(hardwareEncoder=True),
-                lambda r: r.update(emptyDrainChecks=False), lambda r: r.update(frames=True),
+                lambda r: r.update(emptyDrainChecks=False), lambda r: r.update(frames=True), lambda r: r.update(decodedFrames=35),
                 lambda r: r["segments"][1].update(width=1920), lambda r: r["segments"][2].update(drainComplete=False),
                 lambda r: r["segments"][0].update(drainInFlight=3), lambda r: r["accessUnits"][12].update(flags=0),
                 lambda r: r["accessUnits"][24].update(epoch=1), lambda r: r["accessUnits"][3].update(offset=0),
@@ -205,7 +205,7 @@ class NativeRebuildTests(unittest.TestCase):
                 Path(argv[-2]).write_bytes(b"INERT synthetic codec fixture")
                 Path(argv[-1]).write_text(json.dumps(dict(v=1, synthetic=True, captureInvoked=False,
                     hardwareEncoder=False, codec="h264-annexb", width=320, height=180, fps=30,
-                    bitrate=2000000, frames=120, keyframes=2, parserChecks=True)))
+                    bitrate=2000000, frames=120, keyframes=2, parserChecks=True, decoderChecks=True, decodedFrames=120)))
             elif label == "native-media-synthetic-4k":
                 self.assertEqual(argv[1], "--software-4k")
                 Path(argv[-2]).write_bytes(b"INERT 4K codec fixture; no media executed")

@@ -34,6 +34,8 @@ namespace Knot.NativePreview
     // disposing an unopened decoder start no thread and load no library.
     internal sealed class ViewerNativeDecoder : IViewerDecoder
     {
+        // One 3840x2160 BGRA picture, the largest a validated Ready can announce.
+        internal const int MaximumPictureBytes = 33177600;
         private const int MaximumQueued = 8, JoinMilliseconds = 5000;
         private const int Ok = 0, NeedInput = 1, OutputPending = 2, BufferTooSmall = 3;
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -142,8 +144,8 @@ namespace Knot.NativePreview
                 if (status == NeedInput) return;
                 if (status == BufferTooSmall)
                 {
-                    // Once per size: the worst case is one 4K BGRA picture.
-                    if (info.Bytes <= pixels.Length || info.Bytes > MediaLimits.MaximumPixels * 4) throw new ViewerFailureException(ViewerFailureKind.Local);
+                    // At most once per size.
+                    if (info.Bytes <= pixels.Length || info.Bytes > MaximumPictureBytes) throw new ViewerFailureException(ViewerFailureKind.Local);
                     pixels = new byte[info.Bytes]; continue;
                 }
                 Expect(status);

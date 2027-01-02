@@ -2,6 +2,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace Knot.NativePreview
@@ -305,6 +306,54 @@ namespace Knot.NativePreview
         }
     }
 
+    /// Paints the newest remote picture, letterboxed, and hands the pointer and keys used on it to the session.
+    internal sealed class RemoteViewerCanvas : Control
+    {
+        private readonly ViewerSessionController session; private readonly ViewerKeyboard keyboard;
+        private Bitmap picture;
+        internal RemoteViewerCanvas(ViewerSessionController session)
+        {
+            this.session = session; keyboard = new ViewerKeyboard(session.Key, session.Text);
+            Dock = DockStyle.Fill; BackColor = Color.FromArgb(17, 19, 24); ImeMode = ImeMode.Disable; AccessibleName = "원격 화면"; DoubleBuffered = true;
+            SetStyle(ControlStyles.Selectable | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
+        }
+        private ViewerViewport View { get { return picture == null ? new ViewerViewport() : new ViewerViewport(ClientSize.Width, ClientSize.Height, picture.Width, picture.Height); } }
+        internal void ShowLatest()
+        {
+            ViewerImage image = session.TakePicture(); if (image == null) return;
+            if (picture == null || picture.Width != image.Width || picture.Height != image.Height) { Clear(); picture = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppRgb); }
+            BitmapData data = picture.LockBits(new Rectangle(0, 0, image.Width, image.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            try { image.CopyTo(data.Scan0, data.Stride); } finally { picture.UnlockBits(data); session.ReturnPicture(image); }
+            Invalidate();
+        }
+        internal void Clear() { if (picture == null) return; picture.Dispose(); picture = null; Invalidate(); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(BackColor); if (picture == null) return;
+            ViewerViewport view = View; e.Graphics.CompositingMode = CompositingMode.SourceCopy; e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            e.Graphics.InterpolationMode = view.Width == picture.Width ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
+            e.Graphics.DrawImage(picture, new Rectangle(view.Left, view.Top, view.Width, view.Height));
+        }
+        private void Press(MouseEventArgs e, int release)
+        {
+            int down = e.Button == MouseButtons.Left ? 1 : e.Button == MouseButtons.Right ? 3 : e.Button == MouseButtons.Middle ? 5 : 0;
+            if (down != 0) session.Pointer((byte)(down + release), View, e.X, e.Y, false);
+        }
+        protected override void OnMouseDown(MouseEventArgs e) { Focus(); Press(e, 0); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { Press(e, 1); base.OnMouseUp(e); }
+        protected override void OnMouseMove(MouseEventArgs e) { session.Pointer(0, View, e.X, e.Y, e.Button != MouseButtons.None); base.OnMouseMove(e); }
+        protected override void OnMouseWheel(MouseEventArgs e) { session.Wheel(e.Delta, 0); base.OnMouseWheel(e); }
+        protected override void OnKeyPress(KeyPressEventArgs e) { keyboard.Character(e.KeyChar); e.Handled = true; }
+        protected override bool ProcessCmdKey(ref Message m, Keys keys) { return Forward(ref m) || base.ProcessCmdKey(ref m, keys); }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x20E) { session.Wheel(0, (short)((m.WParam.ToInt64() >> 16) & 0xFFFF)); m.Result = IntPtr.Zero; } // WM_MOUSEHWHEEL
+            else if (!Forward(ref m)) base.WndProc(ref m);
+        }
+        private bool Forward(ref Message m) { return session.Status.Phase == ViewerPhase.Streaming && keyboard.Message(m.Msg, m.WParam.ToInt64(), m.LParam.ToInt64()); }
+        protected override void Dispose(bool disposing) { if (disposing) Clear(); base.Dispose(disposing); }
+    }
+
     /// Option C Command Hub: Windows 11 Quick-Settings-style floating tray flyout.
     internal sealed class HostTrayFlyout : Form
     {
@@ -314,7 +363,7 @@ namespace Knot.NativePreview
         private bool currentRunPresent;
         private readonly Action onStart, onStop;
 
-        internal HostTrayFlyout(Action onOpen, Action onStartAction, Action onStopAction, Action onManageDevices, Action onToggleFiles, Action onToggleAudio, Action onExit)
+        internal HostTrayFlyout(Action onOpen, Action onStartAction, Action onStopAction, Action onManageDevices, Action onToggleFiles, Action onToggleAudio, Action onExit, Action onRemote)
         {
             onStart = onStartAction; onStop = onStopAction;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
@@ -345,14 +394,15 @@ namespace Knot.NativePreview
             primaryButton.Click += delegate { if (currentRunPresent) { if (onStop != null) onStop(); } else { if (onStart != null) onStart(); } };
             root.Controls.Add(primaryButton);
 
-            TableLayoutPanel grid = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, Dock = DockStyle.Top, AutoSize = true, BackColor = PreviewStyle.Surface, Margin = new Padding(0, 0, 0, 10) };
+            TableLayoutPanel grid = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, Dock = DockStyle.Top, AutoSize = true, BackColor = PreviewStyle.Surface, Margin = new Padding(0, 0, 0, 10) };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             filesTile = MakeTile("파일 공유 · 켜짐"); filesTile.Margin = new Padding(0, 0, 6, 8); filesTile.Click += delegate { if (onToggleFiles != null) onToggleFiles(); };
             audioTile = MakeTile("재생 소리 · 꺼짐"); audioTile.Margin = new Padding(6, 0, 0, 8); audioTile.Click += delegate { if (onToggleAudio != null) onToggleAudio(); };
             devicesTile = MakeTile("등록한 Mac"); devicesTile.Margin = new Padding(0, 0, 6, 0); devicesTile.Click += delegate { Hide(); if (onManageDevices != null) onManageDevices(); };
             openTile = MakeTile("전체 화면 설정"); openTile.Margin = new Padding(6, 0, 0, 0); openTile.Click += delegate { Hide(); if (onOpen != null) onOpen(); };
             grid.Controls.Add(filesTile, 0, 0); grid.Controls.Add(audioTile, 1, 0); grid.Controls.Add(devicesTile, 0, 1); grid.Controls.Add(openTile, 1, 1);
-            root.Controls.Add(grid);
+            PreviewButton remoteTile = MakeTile("원격 연결…"); remoteTile.Margin = new Padding(0, 8, 0, 0); remoteTile.Click += delegate { Hide(); if (onRemote != null) onRemote(); };
+            grid.Controls.Add(remoteTile, 0, 2); grid.SetColumnSpan(remoteTile, 2); root.Controls.Add(grid);
 
             TableLayoutPanel footer = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Top, AutoSize = true, BackColor = PreviewStyle.Surface, Margin = new Padding(0, 2, 0, 0) };
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -371,10 +421,7 @@ namespace Knot.NativePreview
         internal void UpdateState(HostViewPhase phase, bool runPresent, string enrollmentCode, bool filesAllowed, bool audioAllowed)
         {
             currentRunPresent = runPresent;
-            statusLabel.Text = phase == HostViewPhase.Sharing ? "● Mac 연결됨"
-                : phase == HostViewPhase.RegisteredWaiting ? "● 등록된 Mac 대기"
-                : phase == HostViewPhase.Invitation ? "● 8자리 번호 대기"
-                : runPresent ? "● 연결 준비 중" : "○ 공유 꺼짐";
+            statusLabel.Text = HostPresentationCopy.FlyoutLabel(phase, runPresent);
             statusLabel.ForeColor = phase == HostViewPhase.Sharing || phase == HostViewPhase.RegisteredWaiting || phase == HostViewPhase.Invitation ? PreviewStyle.Accent : PreviewStyle.Muted;
             bool showCode = phase == HostViewPhase.Invitation && enrollmentCode != null && enrollmentCode.Length == 8;
             codePlaque.Visible = showCode;

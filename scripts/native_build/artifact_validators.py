@@ -138,13 +138,19 @@ def validate_wait_measurement(record):
             raise ValueError("Wait evidence must contain consistent measured timer distributions")
 
 
+def decoded_every_frame(record, frames):
+    # Claimed only after the real decoder returned every frame as a matching BGRA picture.
+    return (record.get("decoderChecks") is True and type(record.get("decodedFrames")) is int and
+            record["decodedFrames"] == frames)
+
+
 def validate_codec_fixture(record, fixture, width, height, fps, frames, bitrate, *, budgets=False):
     profile = {"width": width, "height": height, "fps": fps, "bitrate": bitrate, "frames": frames}
     if (type(record.get("v")) is not int or record["v"] != 1 or record.get("synthetic") is not True or
             record.get("captureInvoked") is not False or record.get("hardwareEncoder") is not False or
             record.get("codec") != "h264-annexb" or
             any(type(record.get(key)) is not int or record[key] != value for key, value in profile.items()) or
-            record.get("parserChecks") is not True or
+            record.get("parserChecks") is not True or not budgets and not decoded_every_frame(record, frames) or
             type(record.get("keyframes")) is not int or not (1 if budgets else 2) <= record["keyframes"] <= frames or
             not fixture.is_file() or fixture.is_symlink() or not fixture.stat().st_size):
         raise ValueError("Codec evidence must prove its exact fresh software-only synthetic profile")
@@ -167,7 +173,7 @@ def validate_reconfiguration_fixture(record, fixture):
             record.get("synthetic") is not True or record.get("captureInvoked") is not False or
             record.get("hardwareEncoder") is not False or record.get("codec") != "h264-annexb" or
             any(record.get(key) is not True for key in ["parserChecks", "reconfigurationFixture", "drainChecks", "emptyDrainChecks"]) or
-            type(record.get("frames")) is not int or record["frames"] != 36 or
+            type(record.get("frames")) is not int or record["frames"] != 36 or not decoded_every_frame(record, 36) or
             type(record.get("keyframes")) is not int or not 3 <= record["keyframes"] <= 36 or
             not fixture.is_file() or fixture.is_symlink() or not 0 < fixture.stat().st_size <= 64 * 1024 * 1024):
         raise ValueError("Reconfiguration evidence must prove three drained software-only synthetic epochs")

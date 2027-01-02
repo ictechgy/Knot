@@ -305,9 +305,9 @@ namespace Knot.NativePreview
         private readonly HostTrayFlyout flyout;
         private bool disposed;
 
-        internal HostTrayIcon(Icon icon, Action onOpen, Action onStart, Action onStop, Action onManageDevices, Action onToggleFiles, Action onToggleAudio, Action onExit)
+        internal HostTrayIcon(Icon icon, Action onOpen, Action onStart, Action onStop, Action onManageDevices, Action onToggleFiles, Action onToggleAudio, Action onExit, Action onRemote)
         {
-            flyout = new HostTrayFlyout(onOpen, onStart, onStop, onManageDevices, onToggleFiles, onToggleAudio, onExit);
+            flyout = new HostTrayFlyout(onOpen, onStart, onStop, onManageDevices, onToggleFiles, onToggleAudio, onExit, onRemote);
             menu = new ContextMenuStrip();
             statusItem = new ToolStripMenuItem("Knot · 공유 꺼짐") { Enabled = false };
             ToolStripMenuItem openItem = new ToolStripMenuItem("Knot 열기");
@@ -320,9 +320,11 @@ namespace Knot.NativePreview
             };
             ToolStripMenuItem devicesItem = new ToolStripMenuItem("등록한 Mac 관리");
             devicesItem.Click += delegate { if (onManageDevices != null) onManageDevices(); };
+            ToolStripMenuItem remoteItem = new ToolStripMenuItem("원격 연결…");
+            remoteItem.Click += delegate { if (onRemote != null) onRemote(); };
             ToolStripMenuItem exitItem = new ToolStripMenuItem("종료");
             exitItem.Click += delegate { if (onExit != null) onExit(); };
-            menu.Items.AddRange(new ToolStripItem[] { statusItem, new ToolStripSeparator(), openItem, toggleShareItem, devicesItem, new ToolStripSeparator(), exitItem });
+            menu.Items.AddRange(new ToolStripItem[] { statusItem, new ToolStripSeparator(), openItem, toggleShareItem, devicesItem, remoteItem, new ToolStripSeparator(), exitItem });
             notify = new NotifyIcon { Icon = icon, Text = "Knot · 공유 꺼짐", ContextMenuStrip = menu, Visible = icon != null };
             notify.MouseClick += delegate(object sender, MouseEventArgs e)
             {
@@ -334,10 +336,7 @@ namespace Knot.NativePreview
         internal void UpdateState(HostViewPhase phase, bool runPresent, string enrollmentCode, bool filesAllowed, bool audioAllowed)
         {
             if (disposed) return;
-            string label = phase == HostViewPhase.Sharing ? "Knot · Mac 연결됨"
-                : phase == HostViewPhase.RegisteredWaiting ? "Knot · 등록된 Mac 대기"
-                : phase == HostViewPhase.Invitation ? "Knot · 번호 연결 대기"
-                : runPresent ? "Knot · 연결 준비 중" : "Knot · 공유 꺼짐";
+            string label = HostPresentationCopy.TrayLabel(phase, runPresent);
             statusItem.Text = label;
             notify.Text = label;
             toggleShareItem.Text = runPresent ? "공유 중지" : "화면 공유 시작";
@@ -352,6 +351,56 @@ namespace Knot.NativePreview
             try { flyout.Dispose(); } catch { }
             try { notify.Visible = false; notify.Dispose(); } catch { }
             try { menu.Dispose(); } catch { }
+        }
+    }
+
+    /// The separate window that shows another PC. Everything but layout lives in ViewerSessionController.
+    internal sealed class RemoteViewerForm : Form
+    {
+        private static RemoteViewerForm current;
+        private readonly TextBox entry = new TextBox { Width = 230, AccessibleName = "8자리 번호 또는 초대 코드", Margin = new Padding(0, 8, 12, 0) };
+        private readonly ComboBox host = new ComboBox { Width = 210, AccessibleName = "저장한 PC 또는 PC 주소", Margin = new Padding(0, 8, 12, 0) };
+        private readonly CheckBox remember = new CheckBox { Text = "이 PC 기억", AutoSize = true, Margin = new Padding(0, 10, 12, 0) };
+        private readonly PreviewButton connect = new PreviewButton("연결", PreviewButtonKind.Primary, 1f) { MinimumSize = new Size(0, 34), Padding = new Padding(14, 6, 14, 6), Margin = new Padding(0, 3, 12, 0) };
+        private readonly FluentStatusPill pill = new FluentStatusPill(1f) { Margin = new Padding(0, 6, 0, 0) };
+        private readonly ViewerSessionController session;
+        private readonly RemoteViewerCanvas canvas;
+        private ViewerPhase shown;
+
+        internal static void Open(string viewerName, Icon icon)
+        {
+            if (current == null) { current = new RemoteViewerForm(viewerName, icon); current.FormClosed += delegate { current = null; }; current.Show(); }
+            if (current.WindowState == FormWindowState.Minimized) current.WindowState = FormWindowState.Normal;
+            current.Activate();
+        }
+        internal static void CloseOpen() { if (current != null) current.Close(); }
+        private RemoteViewerForm(string viewerName, Icon icon)
+        {
+            session = new ViewerSessionController(viewerName, delegate { OnUi(Present); }, delegate { OnUi(canvas.ShowLatest); });
+            canvas = new RemoteViewerCanvas(session);
+            AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = PreviewStyle.Type(9.5f, FontStyle.Regular, 1f);
+            Text = "Knot 원격 연결"; ClientSize = new Size(1080, 680); MinimumSize = new Size(560, 400); StartPosition = FormStartPosition.CenterScreen; BackColor = PreviewStyle.Surface;
+            if (icon != null) Icon = icon;
+            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(16, 6, 16, 8), BackColor = PreviewStyle.Surface };
+            bar.Controls.AddRange(new Control[] { Caption("번호 또는 초대 코드"), entry, Caption("PC 주소 (선택)"), host, remember, connect, pill });
+            Controls.Add(canvas); Controls.Add(bar); AcceptButton = connect;
+            host.DropDown += delegate { host.Items.Clear(); host.Items.AddRange(session.SavedHosts()); };
+            connect.Click += delegate { if (session.Status.Active) session.Disconnect(); else session.Connect(entry.Text, host.Text, host.SelectedItem as ViewerTrustedDevice, remember.Checked); };
+            Deactivate += delegate { session.ReleaseAll(); };
+            FormClosing += delegate { session.ReleaseAll(); session.Dispose(); };
+            Present();
+        }
+        private static Label Caption(string text) { return new Label { Text = text, AutoSize = true, ForeColor = PreviewStyle.Muted, Margin = new Padding(0, 12, 6, 0) }; }
+        private void OnUi(Action action) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(action); } catch (InvalidOperationException) { } }
+        private void Present()
+        {
+            ViewerStatus status = session.Status; bool streaming = status.Phase == ViewerPhase.Streaming;
+            pill.Text = status.Text; pill.ForeColor = pill.DotColor = status.Phase == ViewerPhase.Failed ? PreviewStyle.Warning : status.Active ? PreviewStyle.Accent : PreviewStyle.Muted;
+            connect.Text = status.Active ? "연결 끊기" : "연결"; connect.Kind = status.Active ? PreviewButtonKind.Danger : PreviewButtonKind.Primary;
+            entry.Enabled = host.Enabled = remember.Enabled = !status.Active; connect.Invalidate(); pill.Invalidate();
+            if (streaming && shown != ViewerPhase.Streaming) { entry.Clear(); canvas.Focus(); } // The number is spent.
+            if (!streaming) canvas.Clear();
+            shown = status.Phase;
         }
     }
 
