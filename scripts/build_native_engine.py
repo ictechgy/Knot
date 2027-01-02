@@ -47,6 +47,7 @@ from native_build.check_validators import (
     validate_pairing_crypto_checks,
     validate_pairing_provenance,
 )
+from native_build.ios_loopback import run_ios_loopback
 from native_build.pairing_builder import build_pairing_crypto
 from native_build.visual_validators import validate_visual_checks_report
 from native_build.windows_toolchains import run_csharp, run_msvc
@@ -179,6 +180,7 @@ class Builder:
                                  "--scratch-path", scratch, "-c", "release"], env=swift_environment)
         self.run("swift-checks", ["/usr/bin/swift", "test", "--package-path", package,
                                   "--scratch-path", scratch, "-c", "release"], timeout=600, env=swift_environment)
+        ios_record = run_ios_loopback(self, ROOT, swift_environment, digest)
         binary_dir = Path(self.run("swift-bin-path", ["/usr/bin/swift", "build", "--package-path", package,
                                                      "--scratch-path", scratch, "-c", "release",
                                                      "--show-bin-path"], env=swift_environment).decode().strip())
@@ -232,7 +234,7 @@ class Builder:
         self.run("native-dmg", ["/usr/bin/hdiutil", "create", "-ov", "-format", "UDZO", "-volname",
                                 "Knot Native Preview", "-srcfolder", image_root, dmg])
         self.run("verify-native-dmg", ["/usr/bin/hdiutil", "verify", dmg])
-        return [zip_path, dmg, cpp_record, self.output / "native-audio-conversion-checks.json", visual_record, *crypto_products]
+        return [zip_path, dmg, cpp_record, self.output / "native-audio-conversion-checks.json", ios_record, visual_record, *crypto_products]
 
     def record_cpp_checks(self):
         path = self.output / "native-cpp-checks.json"

@@ -93,9 +93,9 @@ struct IOSStageGallery: View {
         VStack(spacing: 14) {
             Image(systemName: "display").font(.system(size: 44, weight: .light)).foregroundStyle(IOSStyle.accent)
             Text("저장된 컴퓨터가 없어요").font(.title3.weight(.semibold))
-            Text("Windows PC의 Knot에서 만든 연결 코드를 붙여 넣으면 화면을 보고 조작할 수 있어요.\n8자리 번호로 등록하는 기능은 아직 준비 중이에요.")
+            Text("Mac이나 Windows PC의 Knot에서 화면 공유를 시작하고,\n거기에 보이는 8자리 번호를 입력하세요.")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("연결 코드 입력") { showsConnect = true }.buttonStyle(IOSPrimaryButtonStyle())
+            Button("컴퓨터 연결") { showsConnect = true }.buttonStyle(IOSPrimaryButtonStyle())
         }
         .foregroundStyle(IOSStyle.ink).padding(28).frame(maxWidth: .infinity, minHeight: 320)
         .background(IOSStyle.surface, in: .rect(cornerRadius: 20, style: .continuous))
@@ -120,53 +120,15 @@ struct IOSStageGallery: View {
     }
 }
 
-struct IOSConnectSheet: View {
-    @ObservedObject var model: IOSViewerModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var code = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    SecureField("knot-native:v1:…", text: $code)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .onChange(of: code) { _, next in model.review(next) }
-                    PasteButton(payloadType: String.self) { texts in
-                        Task { @MainActor in code = texts.first ?? "" }
-                    }
-                } header: { Text("연결 코드") } footer: {
-                    Text(code.isEmpty || model.target != nil ? "연결 코드는 한 번만 쓸 수 있고 저장하지 않아요."
-                         : "연결 코드를 확인할 수 없어요. 호스트에서 새 코드를 만들어 주세요.")
-                }
-                if let target = model.target {
-                    Section {
-                        LabeledContent("주소", value: target.address)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("인증서 지문")
-                            Text(target.pin).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                        }
-                    } header: { Text("호스트 확인") } footer: { Text("호스트 화면에 표시된 지문과 같은지 확인하세요.") }
-                }
-            }
-            .navigationTitle("새 연결").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("연결") { model.connectReviewed(); dismiss() }.disabled(model.target == nil)
-                }
-            }
-        }
-        .onDisappear { model.clearReview() }
-    }
-}
-
 struct IOSWaitingView: View {
     @ObservedObject var model: IOSViewerModel
     var body: some View {
         VStack(spacing: 18) {
             ProgressView().controlSize(.large)
             Text(model.status).font(.headline).multilineTextAlignment(.center)
+            if let fingerprint = model.fingerprint {
+                Text("호스트 지문 \(fingerprint)").font(.footnote.monospaced()).foregroundStyle(.secondary)
+            }
             Button("취소") { model.disconnect() }.buttonStyle(.bordered).controlSize(.large)
         }
         .padding(28).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -196,10 +158,16 @@ struct IOSStreamingView: View {
         if model.phase == .preparing {
             VStack(spacing: 12) { ProgressView(); Text(model.status) }.foregroundStyle(.white).allowsHitTesting(false)
         } else if model.inputPaused {
-            Text("입력을 잠시 멈췄어요. 화면을 누르면 다시 시작해요.").font(.subheadline).foregroundStyle(.white)
-                .padding(.horizontal, 16).padding(.vertical, 10).background(IOSStyle.graphite.opacity(0.9), in: .capsule)
-                .allowsHitTesting(false)
+            capsule("입력을 잠시 멈췄어요. 화면을 누르면 다시 시작해요.")
+        } else if let notice = model.notice {
+            capsule(notice).frame(maxHeight: .infinity, alignment: .top).padding(.top, 20)
+                .task(id: notice) { if (try? await Task.sleep(for: .seconds(6))) != nil { model.clearNotice() } }
         }
+    }
+    private func capsule(_ text: String) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(.white).multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 10).background(IOSStyle.graphite.opacity(0.9), in: .capsule)
+            .allowsHitTesting(false)
     }
 
     private var bar: some View {

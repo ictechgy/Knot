@@ -3,33 +3,6 @@ import Combine
 import CoreGraphics
 import Foundation
 import KnotNativeCore
-import Network
-
-struct IOSNetworkPath: Equatable, Sendable {
-    var isUsable = true, usesCellular = false, isExpensive = false, isConstrained = false
-}
-
-/// Everything the model reaches outside itself. Building one opens nothing.
-struct IOSViewerEnvironment: Sendable {
-    typealias PathReport = @Sendable (IOSNetworkPath) -> Void
-    var store = IOSTrustedStore()
-    var makeChannel: @Sendable (Invitation) throws -> any IOSNativeChannel = { try IOSPinnedTLSChannel(invitation: $0) }
-    var connectTrusted: @Sendable (IOSSavedHost, String) async throws -> (host: IOSSavedHost, invitation: Invitation) = {
-        try await IOSTrustedClient(host: $0, viewerName: $1).connect()
-    }
-    var revokeTrusted: @Sendable (IOSSavedHost, String) async throws -> Void = { try await IOSTrustedClient(host: $0, viewerName: $1).revoke() }
-    /// Starts watching the network and returns how to stop.
-    var observePath: @Sendable (@escaping PathReport) -> (@Sendable () -> Void) = { report in
-        let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = {
-            report(IOSNetworkPath(isUsable: $0.status == .satisfied, usesCellular: $0.usesInterfaceType(.cellular),
-                                  isExpensive: $0.isExpensive, isConstrained: $0.isConstrained))
-        }
-        monitor.start(queue: DispatchQueue(label: "KnotNativeIOS.path"))
-        return { monitor.cancel() }
-    }
-    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
-}
 
 /// One session at a time. Constructing the model reads, opens and draws nothing.
 @MainActor
@@ -37,9 +10,14 @@ final class IOSViewerModel: ObservableObject {
     enum Phase: Equatable { case idle, connecting, approval, preparing, streaming, reconnecting, failed }
     struct Target: Equatable { let address: String, pin: String }
     private struct HostRefusal: Error { let code: String }
+    private enum Start { case saved(IOSSavedHost), invitation(Invitation), number(IOSPairingRequest) }
 
     @Published private(set) var phase = Phase.idle
     @Published private(set) var status = ""
+    /// One sentence over a picture that keeps running.
+    @Published private(set) var notice: String?
+    /// The certificate of the host being connected to.
+    @Published private(set) var fingerprint: String?
     @Published private(set) var savedHosts: [IOSSavedHost] = []
     @Published private(set) var target: Target?
     @Published private(set) var videoSize = CGSize(width: 1920, height: 1080)
@@ -49,6 +27,7 @@ final class IOSViewerModel: ObservableObject {
     @Published var showsSoftKeyboard = false
     @Published var autoReconnect = true { didSet { lifecycle.autoReconnect = autoReconnect } }
 
+    let pairing: IOSPairingModel
     private(set) lazy var renderer = IOSVideoRenderer()
     /// The canvas forgets held buttons and keys here. The host is told separately.
     var onInputReset: (() -> Void)?
@@ -59,7 +38,10 @@ final class IOSViewerModel: ObservableObject {
     private var session = UUID()
     private var channel: (any IOSNativeChannel)?
     private var packets: IOSPacketReader?
+    /// Waits for the first picture, because a host registers only a viewer it shows.
+    private var unregistered: IOSEnrolledHost?
     private var reader: Task<Void, Never>?, writer: Task<Void, Never>?, ticker: Task<Void, Never>?, retry: Task<Void, Never>?
+    private var registration: Task<Void, Never>?
     private var stopObservingPath: (@Sendable () -> Void)?
     private var path: IOSNetworkPath?
     private var hostAddress = ""
@@ -74,6 +56,7 @@ final class IOSViewerModel: ObservableObject {
     init(viewerName: String, environment: IOSViewerEnvironment = IOSViewerEnvironment()) {
         self.viewerName = Invitation.validViewerLabel(viewerName) ? viewerName : "iPad · iPhone"
         self.environment = environment
+        pairing = IOSPairingModel(discover: environment.discover)
     }
 
     var isConnected: Bool { [.approval, .preparing, .streaming].contains(phase) }
@@ -97,17 +80,24 @@ final class IOSViewerModel: ObservableObject {
         guard !isBusy, let invitation = reviewed else { return }
         clearReview() // One use, whatever happens next.
         lifecycle.sessionStarted(savedHostID: nil); attempt = 0
-        open(host: nil, invitation: invitation)
+        open(.invitation(invitation))
+    }
+    /// The host and the number that are in `pairing`. The number is spent either way.
+    func connectNumber() {
+        guard !isBusy, let request = pairing.take() else { return }
+        lifecycle.sessionStarted(savedHostID: nil); attempt = 0
+        open(.number(request))
     }
     func connectSaved(_ id: String) {
         guard !isBusy, let host = savedHosts.first(where: { $0.id == id }) else { return }
         lifecycle.sessionStarted(savedHostID: id); attempt = 0
-        open(host: host, invitation: nil)
+        open(.saved(host))
     }
     func disconnect() {
         lifecycle.clearRecovery()
         end(.idle, "")
     }
+    func clearNotice() { notice = nil }
     func forget(_ id: String) {
         guard let host = savedHosts.first(where: { $0.id == id }) else { return }
         if lifecycle.recoveryHostID == id { disconnect() }
@@ -124,11 +114,12 @@ final class IOSViewerModel: ObservableObject {
             case .releaseInput: releaseInput()
             case .resumeInput: recoverInput()
             case .suspendAndReleaseInput:
+                pairing.stop()
                 guard isBusy else { continue }
                 // Closing the connection is what makes the host let go of everything.
                 let returns = lifecycle.recoveryHostID != nil
                 end(returns ? .reconnecting : .failed, returns ? "돌아오면 바로 다시 연결해요."
-                    : "앱을 벗어나 연결을 종료했어요. 다시 연결하려면 새 연결 코드가 필요해요.")
+                    : "앱을 벗어나 연결을 종료했어요. 다시 연결하려면 새 번호가 필요해요.")
             case .reconnectNow: attempt = 0; reopenSavedHost()
             }
         }
@@ -156,25 +147,53 @@ final class IOSViewerModel: ObservableObject {
 
     // MARK: Session
 
-    private func open(host: IOSSavedHost?, invitation: Invitation?) {
+    private func open(_ start: Start) {
         teardown()
         let id = UUID()
         session = id; phase = .connecting; status = "보안 연결을 확인하고 있어요…"
         observePath()
         reader = Task { [weak self] in
             guard let self else { return }
+            do { try await run(try await ticket(start, id: id), id: id) } catch { failed(error, id: id) }
+        }
+    }
+
+    /// The one-use invitation that every way in ends with.
+    private func ticket(_ start: Start, id: UUID) async throws -> Invitation {
+        switch start {
+        case .invitation(let invitation): return invitation
+        case .number(let request):
+            status = "8자리 번호를 확인하고 있어요…"
+            let enrolled = try await environment.enroll(request, viewerName)
+            try check(id)
+            if request.remembers { unregistered = enrolled }
+            return enrolled.invitation
+        case .saved(let host):
+            let proven = try await environment.connectTrusted(host, viewerName)
+            try check(id)
+            // Losing this only costs a slower probe next time.
+            if proven.host != host, let hosts = try? environment.store.upsert(proven.host) { savedHosts = hosts }
+            return proven.invitation
+        }
+    }
+
+    /// The session goes on whatever comes of this. Only a saved host may be returned to.
+    private func registerIfAsked(_ id: UUID) {
+        guard let enrolled = unregistered else { return }
+        unregistered = nil
+        let registrar = environment.registrar, name = viewerName
+        registration = Task { [weak self] in
             do {
-                var ticket = invitation
-                if let host {
-                    let proven = try await environment.connectTrusted(host, viewerName)
-                    try check(id)
-                    ticket = proven.invitation
-                    // Losing this only costs a slower probe next time.
-                    if proven.host != host, let hosts = try? environment.store.upsert(proven.host) { savedHosts = hosts }
-                }
-                guard let ticket else { throw NativeFailure.state }
-                try await run(ticket, id: id)
-            } catch { failed(error, id: id) }
+                let saved = try await registrar.save(enrolled, viewerName: name)
+                guard let self else { return }
+                savedHosts = saved.all
+                guard session == id else { return }
+                lifecycle.sessionStarted(savedHostID: saved.host.id)
+                notice = IOSViewerMessages.registered
+            } catch {
+                guard let self, session == id else { return }
+                notice = IOSViewerMessages.registration(error)
+            }
         }
     }
 
@@ -182,7 +201,7 @@ final class IOSViewerModel: ObservableObject {
 
     private func run(_ invitation: Invitation, id: UUID) async throws {
         let channel = try environment.makeChannel(invitation)
-        self.channel = channel; hostAddress = invitation.address
+        self.channel = channel; hostAddress = invitation.address; fingerprint = invitation.fingerprint
         try await channel.start()
         try check(id)
         try await channel.send(invitation.hello(name: viewerName, videoControlVersion: 1, capabilitiesVersion: 1))
@@ -208,7 +227,7 @@ final class IOSViewerModel: ObservableObject {
                 try check(id)
                 guard outcome == .shown else { continue }
                 resetBegan = nil
-                if phase == .preparing { attempt = 0; enter(.streaming, ""); adapt() }
+                if phase == .preparing { attempt = 0; enter(.streaming, ""); registerIfAsked(id); adapt() }
             case .videoControl(let answer):
                 adapter.accept(answer, now: .now)
                 if answer.outcome != .preparing { controlBegan = nil }
@@ -303,7 +322,7 @@ final class IOSViewerModel: ObservableObject {
         let mayReturn = error as? NativeFailure == .transport || refusal == "capture" ||
             phase == .approval && (refusal == "busy" || refusal == "timeout")
         guard mayReturn, let host = lifecycle.recoveryHostID, savedHosts.contains(where: { $0.id == host }) else {
-            return refuse(refusal.map(Self.message(refusal:)) ?? Self.message(failure: error as? NativeFailure))
+            return refuse(refusal.map(IOSViewerMessages.refusal) ?? IOSViewerMessages.ending(error))
         }
         guard lifecycle.phase != .background else { return end(.reconnecting, "돌아오면 바로 다시 연결해요.") }
         let delay = MobileSessionDeadlines.reconnectDelay(attempt: attempt)
@@ -320,7 +339,7 @@ final class IOSViewerModel: ObservableObject {
         guard let id = lifecycle.recoveryHostID, let host = savedHosts.first(where: { $0.id == id }) else {
             return refuse("저장된 컴퓨터를 찾지 못했어요.")
         }
-        open(host: host, invitation: nil)
+        open(.saved(host))
     }
     /// Retrying would only repeat this, so it waits for the person.
     private func refuse(_ message: String) { lifecycle.clearRecovery(); end(.failed, message) }
@@ -334,36 +353,13 @@ final class IOSViewerModel: ObservableObject {
     private func teardown() {
         session = UUID()
         channel?.close(); channel = nil; packets = nil
-        for task in [reader, writer, ticker, retry] { task?.cancel() }
-        reader = nil; writer = nil; ticker = nil; retry = nil
+        for task in [reader, writer, ticker, retry, registration] { task?.cancel() }
+        reader = nil; writer = nil; ticker = nil; retry = nil; registration = nil
+        unregistered = nil; notice = nil; fingerprint = nil
         if actual != nil { renderer.onFailure = nil; renderer.suspend() }
         input = InputBuffer(); adapter = MobileBandwidthAdapter()
         actual = nil; controlsVideo = false; controlBegan = nil; resetBegan = nil; hostOS = nil
         inputPaused = false; showsSoftKeyboard = false
         onInputReset?()
-    }
-
-    private static func message(refusal code: String) -> String {
-        switch code {
-        case "auth", "expired": "연결 코드가 만료됐거나 이미 사용됐어요. 호스트에서 새 코드를 만들어 주세요."
-        case "declined": "호스트에서 연결을 거절했어요."
-        case "busy": "호스트가 다른 연결을 처리하고 있어요."
-        case "capture": "호스트 화면을 가져올 수 없어요. 로그인과 화면 공유 상태를 확인해 주세요."
-        case "encoder": "호스트의 영상 인코더를 시작하지 못했어요."
-        case "input": "호스트가 입력을 처리하지 못해 연결을 종료했어요."
-        case "timeout": "연결 대기 시간이 지났어요."
-        case "protocol": "호스트와 앱 버전이 맞지 않아요. 두 기기의 Knot을 업데이트해 주세요."
-        default: "호스트가 연결을 종료했어요."
-        }
-    }
-    private static func message(failure: NativeFailure?) -> String {
-        switch failure {
-        case .transport: "호스트에 연결할 수 없어요. 같은 네트워크인지, 설정의 로컬 네트워크 권한이 켜져 있는지 확인해 주세요."
-        case .certificatePinMismatch: "호스트의 인증서가 연결 정보와 달라 중단했어요. 호스트를 직접 확인하고 다시 등록해 주세요."
-        case .certificatePolicy: "iOS가 호스트의 인증서를 허용하지 않았어요. 호스트의 Knot을 업데이트한 뒤 다시 공유해 주세요."
-        case .trust: "호스트가 이 기기의 등록을 확인하지 못했어요. 호스트에서 다시 등록해 주세요."
-        case .decoder: "화면을 해석하지 못해 연결을 종료했어요."
-        default: "연결 정보를 처리하지 못했어요. 두 기기의 Knot 버전을 확인해 주세요."
-        }
     }
 }

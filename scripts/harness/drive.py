@@ -23,6 +23,7 @@ from . import (
 )
 from .checks import run_checks
 from .evidence import build_evidence_record, write_evidence
+from .ios_checks import run_ios_typecheck
 
 CPP_SANITIZER_SUITES = [
     ("cpp-h264-parser", ["h264.cpp", "h264_parser_test.cpp"]),
@@ -218,12 +219,15 @@ def _run_fast_suite(root, run_dir, base=None):
         ("test-build-snapshot", "test_build_snapshot.py"),
         ("test-build-native-engine", "test_build_native_engine.py"),
         ("test-native-updates", "test_native_updates.py"),
+        ("test-ios-pairing", "test_ios_pairing.py"),
     ]
     for sid, pattern in py_tests:
         argv = [sys.executable, "-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p", pattern]
         steps.append(run_step(root, run_dir, sid, argv, timeout_sec=120))
     # 3. Full Swift 6 typecheck of Core + Preview + Tests (zero cmake/.build dependency)
     steps.extend(_run_swift_typecheck(root, run_dir))
+    # 4. Swift 6 typecheck of the same core and every iOS source against the iOS simulator SDK
+    steps.extend(run_ios_typecheck(root, run_dir, run_step))
     return steps
 
 

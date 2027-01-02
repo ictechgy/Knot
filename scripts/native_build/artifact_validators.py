@@ -66,7 +66,7 @@ EVIDENCE_SEAL_FILES = (
     "native-cpp-checks.json", "native-host-checks.json", "native-installer-metadata.json",
     "native-pairing-crypto-checks.json", "native-pairing-managed-checks.json",
     "synthetic-codec.json", "synthetic-codec-4k.json", "synthetic-4k60.json", "synthetic-reconfigure.json",
-    "native-wait-checks.json", "native-audio-conversion-checks.json",
+    "native-wait-checks.json", "native-audio-conversion-checks.json", "native-ios-loopback-checks.json",
 )
 
 
