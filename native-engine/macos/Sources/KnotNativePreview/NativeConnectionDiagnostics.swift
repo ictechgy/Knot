@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import SwiftUI
+import KnotNativeApple
 
 /// Only the application's version field is exposed. An absent or malformed
 /// bundle value never contributes arbitrary text to UI or copied diagnostics.

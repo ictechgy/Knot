@@ -1,7 +1,7 @@
 import Foundation
 import Network
 import Security
-import CryptoKit
+import KnotNativeApple
 import KnotNativeCore
 
 protocol NativeChannel: AnyObject, Sendable {
@@ -53,26 +53,11 @@ final class TLSChannel: NativeChannel, @unchecked Sendable {
         connection = NWConnection(to: endpoint, using: parameters)
     }
 
-    /// Exact leaf DER pin plus OS validity, server purpose and DNS verification.
-    /// No ambient trust anchors, revocation/network fetch or persisted trust.
     static func evaluate(_ trust: SecTrust, expectedPin: String) -> Bool {
-        verificationFailure(trust, expectedPin: expectedPin) == nil
+        PinnedTLSEvaluator.evaluate(trust, expectedPin: expectedPin)
     }
-
-    /// A matching pin does not override macOS's certificate policy. Keep that
-    /// rejection distinct from an identity change; no private trust-result keys
-    /// or raw OS diagnostics are used to decide the user-facing recovery path.
     static func verificationFailure(_ trust: SecTrust, expectedPin: String) -> NativeFailure? {
-        // Policy replacement must precede the offline option: the latter lives
-        // in those policy options. Copying the chain can itself evaluate trust.
-        guard SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, "knot-native" as CFString)) == errSecSuccess,
-              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess else { return .certificatePolicy }
-        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return .certificatePolicy }
-        let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined()
-        guard digest == expectedPin else { return .certificatePinMismatch }
-        guard SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
-              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess else { return .certificatePolicy }
-        return SecTrustEvaluateWithError(trust, nil) ? nil : .certificatePolicy
+        PinnedTLSEvaluator.verificationFailure(trust, expectedPin: expectedPin)
     }
 
     static func startFailure(_ error: NWError, verificationFailure: NativeFailure? = nil) -> NativeFailure {
@@ -217,30 +202,5 @@ final class ChannelLifetime: @unchecked Sendable {
         closed = true; let operations = Array(pending.values); pending.removeAll(); lock.unlock()
         cancelConnection()
         for cancel in operations { cancel() }
-    }
-}
-
-final class CompletionGate<Value: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Value, any Error>?
-    private var timer: DispatchSourceTimer?
-    private let onFinish: @Sendable () -> Void
-    init(_ continuation: CheckedContinuation<Value, any Error>, onFinish: @escaping @Sendable () -> Void = {}) { self.continuation = continuation; self.onFinish = onFinish }
-    /// Only the pending operation owns a timer. Completion clears and cancels it,
-    /// so fragmented reads cannot retain ten seconds of obsolete deadline work.
-    func armDeadline(after seconds: Double, on queue: DispatchQueue, timeout: @escaping @Sendable () -> Void) {
-        lock.lock()
-        guard continuation != nil, timer == nil else { lock.unlock(); return }
-        let deadline = DispatchSource.makeTimerSource(queue: queue)
-        deadline.schedule(deadline: .now() + seconds)
-        deadline.setEventHandler { [weak self] in
-            if self?.finish(.failure(NativeFailure.transport)) == true { timeout() }
-        }
-        timer = deadline; deadline.resume(); lock.unlock()
-    }
-    @discardableResult func finish(_ result: Result<Value, any Error>) -> Bool {
-        lock.lock(); let pending = continuation; continuation = nil; let deadline = timer; timer = nil; lock.unlock()
-        deadline?.cancel()
-        guard let pending else { return false }; onFinish(); pending.resume(with: result); return true
     }
 }

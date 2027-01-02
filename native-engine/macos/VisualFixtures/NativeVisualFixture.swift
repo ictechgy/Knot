@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Foundation
 import Darwin
+import KnotNativeApple
 import KnotNativeCore
 
 /// Separate entry point. It never enters App.main, creates a real channel or

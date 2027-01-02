@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -14,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.harness import EXIT_LOOP_BREAK, ensure_no_symlinks_under, load_policy
+from scripts.harness import EXIT_LOOP_BREAK, ensure_no_symlinks_under, load_policy, swift_checks
 from scripts.harness.__main__ import main as harness_main
 from scripts.harness.checks import (
     check_anti_weakening,
@@ -223,6 +224,46 @@ class KnotNativeHarnessTests(unittest.TestCase):
             )
             errs = check_boundaries(root, policy)
             self.assertEqual(len(errs), 4, errs)
+
+    def test_boundaries_keep_apple_and_host_targets_free_of_ui(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, policy = _make_fixture_repo(tmp)
+            sources = root / "native-engine/macos/Sources"
+            for target in ("KnotNativeApple", "KnotNativeHost"):
+                (sources / target).mkdir()
+                # These system frameworks are allowed here, unlike in Core.
+                (sources / target / "Good.swift").write_text("import Network\nimport Security\n", encoding="utf-8")
+            self.assertEqual(check_boundaries(root, policy), [])
+            # An allowlisted Preview file name is no excuse in another target.
+            (sources / "KnotNativeHost/PreviewWindow.swift").write_text("import SwiftUI\n", encoding="utf-8")
+            forms = ["import AppKit", "public import AppKit", "@preconcurrency import AppKit",
+                     "@_spi(Private) internal import AppKit", "import class AppKit.NSView"]
+            for form in forms:
+                (sources / "KnotNativeApple/Bad.swift").write_text(form + "\n", encoding="utf-8")
+                errs = check_boundaries(root, policy)
+                self.assertEqual(len(errs), 2, (form, errs))
+                self.assertIn("'AppKit' in KnotNativeApple", errs[0])
+                self.assertIn("'SwiftUI' in KnotNativeHost", errs[1])
+
+    def test_swift_typecheck_builds_targets_in_dependency_order_and_stops_on_failure(self):
+        order = ["swift-typecheck-core", "swift-typecheck-apple", "swift-typecheck-host",
+                 "swift-typecheck-preview", "swift-typecheck-tests"]
+        for failing, count in [(None, 5), *((step, index + 1) for index, step in enumerate(order))]:
+            steps = []
+
+            def record(root, run_dir, step_id, argv, **_):
+                steps.append((step_id, argv))
+                return {"id": step_id, "status": "FAIL" if step_id == failing else "PASS"}
+
+            with mock.patch.object(swift_checks.platform, "system", return_value="Darwin"), \
+                    mock.patch.object(swift_checks.shutil, "which", return_value="/usr/bin/swiftc"), \
+                    mock.patch.object(swift_checks.subprocess, "check_output", return_value="/fixture\n"):
+                result = swift_checks.run_swift_typecheck(REPO_ROOT, Path("unused"), record)
+            self.assertEqual([step["id"] for step in result], order[:count])
+            for (_, argv), (_, module) in zip(steps, swift_checks.MODULES):
+                self.assertEqual(argv[argv.index("-module-name") + 1], module)
+                inputs = [Path(arg) for arg in argv if arg.endswith(".swift")]
+                self.assertTrue(inputs and all(path.parent.name == module for path in inputs), module)
 
     def test_ratchets_reject_god_file_growth_new_oversized_and_synthetic_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:

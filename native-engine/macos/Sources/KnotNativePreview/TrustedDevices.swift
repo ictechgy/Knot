@@ -2,6 +2,7 @@ import Foundation
 import Security
 import CryptoKit
 import Network
+import KnotNativeApple
 import KnotNativeCore
 
 struct SavedNativeDevice: Codable, Identifiable, Equatable, Sendable {
@@ -95,85 +96,15 @@ struct SavedNativeDevice: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-/// Contains only non-secret error metadata suitable for diagnostics.
-struct NativeDeviceKeychainFailure: Error, Equatable, Sendable {
-    enum Operation: String, Sendable {
-        case read, update, add, prepareReadback, interactionState, interactionPolicy, restoreInteractionPolicy
-    }
-    let operation: Operation
-    let status: OSStatus
-}
-
-/// The seam never touches the OS until a store operation is explicitly called.
-protocol NativeDeviceKeychainAccess {
-    func copyMatching(_ query: [String: Any]) -> (OSStatus, CFTypeRef?)
-    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus
-    func add(_ attributes: [String: Any]) -> OSStatus
-    func interactionAllowed() -> (OSStatus, Bool)
-    func setInteractionAllowed(_ allowed: Bool) -> OSStatus
-}
-
-struct SystemNativeDeviceKeychainAccess: NativeDeviceKeychainAccess {
-    func copyMatching(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
-        var result: CFTypeRef?
-        return (SecItemCopyMatching(query as CFDictionary, &result), result)
-    }
-    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
-        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-    }
-    func add(_ attributes: [String: Any]) -> OSStatus { SecItemAdd(attributes as CFDictionary, nil) }
-    // LAContext.interactionNotAllowed does not suppress file-based Keychain ACL
-    // prompts. Use the legacy process-local policy for a serialized sync scope.
-    func interactionAllowed() -> (OSStatus, Bool) {
-        var allowed: DarwinBoolean = false
-        let status = SecKeychainGetUserInteractionAllowed(&allowed)
-        return (status, allowed.boolValue)
-    }
-    func setInteractionAllowed(_ allowed: Bool) -> OSStatus {
-        SecKeychainSetUserInteractionAllowed(allowed)
-    }
-}
-
-struct NativeDeviceKeychainStore {
+/// The viewer's own namespace. The host keeps its items under another service.
+extension NativeDeviceKeychainStore {
     // Ad-hoc previews cannot use entitlement-gated Data Protection storage.
     // Separate the namespace; never inspect/migrate old credentials implicitly.
     static let service = "io.knot.native-preview.trusted-devices.file.v2"
-    private static let accessLock = NSLock()
-    private let access: any NativeDeviceKeychainAccess
-    init(access: any NativeDeviceKeychainAccess) { self.access = access }
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: Self.service, kSecAttrAccount as String: "devices",
          kSecUseDataProtectionKeychain as String: false]
-    }
-    /// Also serializes the host's own namespace: the interaction policy is process-wide.
-    func scopedAccess<T>(allowUserInteraction: Bool, _ action: () throws -> T) throws -> T {
-        if allowUserInteraction {
-            Self.accessLock.lock()
-        } else if !Self.accessLock.try() {
-            // A foreground authorization dialog may own the process policy.
-            // Background/main-actor callers must fail promptly rather than wait.
-            throw NativeDeviceKeychainFailure(operation: .interactionPolicy, status: errSecInteractionNotAllowed)
-        }
-        defer { Self.accessLock.unlock() }
-        let (status, previous) = access.interactionAllowed()
-        guard status == errSecSuccess else {
-            throw NativeDeviceKeychainFailure(operation: .interactionState, status: status)
-        }
-        let changed = access.setInteractionAllowed(allowUserInteraction)
-        guard changed == errSecSuccess else {
-            let restored = access.setInteractionAllowed(previous)
-            guard restored == errSecSuccess else {
-                throw NativeDeviceKeychainFailure(operation: .restoreInteractionPolicy, status: restored)
-            }
-            throw NativeDeviceKeychainFailure(operation: .interactionPolicy, status: changed)
-        }
-        let result = Result(catching: action)
-        let restored = access.setInteractionAllowed(previous)
-        guard restored == errSecSuccess else {
-            throw NativeDeviceKeychainFailure(operation: .restoreInteractionPolicy, status: restored)
-        }
-        return try result.get()
     }
     private func readStoredDevices() throws -> [SavedNativeDevice]? {
         var request = query

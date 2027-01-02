@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import KnotNativeApple
 import KnotNativeCore
 
 protocol EnrollmentSocket: AnyObject, Sendable {
@@ -8,15 +9,6 @@ protocol EnrollmentSocket: AnyObject, Sendable {
     func send(_ data: Data) async throws
     func close()
 }
-
-protocol EnrollmentCryptography: AnyObject, Sendable {
-    var message: Data { get }
-    func process(_ peer: Data) throws
-    func seal(kind: UInt8, plaintext: Data) throws -> Data
-    func open(kind: UInt8, sealed: Data) throws -> Data
-    func close()
-}
-extension PairingCryptoSession: EnrollmentCryptography {}
 
 /// One fresh plain provisioning socket, never promoted to the media TLS socket.
 final class EnrollmentTCPSocket: EnrollmentSocket, @unchecked Sendable {

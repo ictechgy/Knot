@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import KnotNativeApple
 import KnotNativeCore
 @testable import KnotNativePreview
 

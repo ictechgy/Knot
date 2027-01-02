@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import KnotNativeApple
 @testable import KnotNativePreview
 
 @Test @MainActor func connectionDiagnosticsRetainsFirstCauseAcrossBoundedRetryHistory() {

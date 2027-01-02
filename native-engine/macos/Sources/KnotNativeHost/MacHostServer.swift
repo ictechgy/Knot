@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CryptoKit
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 import Network
 import Security
@@ -12,7 +13,7 @@ import Security
 /// hop onto; that confinement is what makes the unchecked conformance sound. The
 /// public calls are synchronous, so input is already released when `stop` or
 /// `setScreenLocked` returns. Construction opens no socket and prompts for nothing.
-final class MacHostServer: @unchecked Sendable {
+public final class MacHostServer: @unchecked Sendable {
     static let defaultMediaPort: UInt16 = 48631
     static let helloDeadlineSeconds: Int64 = 10
     static let heartbeatSeconds: Int64 = 2
@@ -21,11 +22,11 @@ final class MacHostServer: @unchecked Sendable {
     static let maximumConnections = 8
     static let defaultVideo = VideoConfiguration(width: 3840, height: 2160, fps: 30, bitrate: 40_000_000)
 
-    struct ApprovalRequest: Sendable, Equatable {
-        let id: UUID
+    public struct ApprovalRequest: Sendable, Equatable {
+        public let id: UUID
         /// Claimed by the viewer, not authenticated.
-        let viewerName: String
-        let address: String
+        public let viewerName: String
+        public let address: String
     }
     /// Delivered in order on the server's queue. A handler may call back into the
     /// server, but must not block on a thread that is itself waiting for it.

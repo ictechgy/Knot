@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CryptoKit
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 import Network
 import Security

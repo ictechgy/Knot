@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 import Testing
+import KnotNativeApple
 import KnotNativeCore
 @testable import KnotNativePreview
 

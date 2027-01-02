@@ -1,4 +1,5 @@
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 
 /// Pure value-type recovery authority, backoff, and registration stage policy.

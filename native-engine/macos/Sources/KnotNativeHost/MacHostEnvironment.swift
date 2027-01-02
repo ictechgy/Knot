@@ -6,8 +6,8 @@ import Foundation
 import KnotNativeCore
 import SystemConfiguration
 
-struct MacHostPermissions: Sendable, Equatable {
-    var screenRecording: Bool, accessibility: Bool
+public struct MacHostPermissions: Sendable, Equatable {
+    public var screenRecording: Bool, accessibility: Bool
     var isComplete: Bool { screenRecording && accessibility }
 }
 

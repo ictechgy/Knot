@@ -23,7 +23,10 @@ CODE_SUFFIXES = {".swift", ".cs", ".cpp", ".h", ".py"}
 SYNTHETIC_HOOK_RE = re.compile(
     r"\b(synthetic[A-Za-z0-9_]*|fixtureMode|Fixture[A-Za-z0-9_]*|simulated[A-Za-z0-9_]*)\b"
 )
-SWIFT_IMPORT_RE = re.compile(r"^\s*(?:@\w+\s+)?import\s+(?:typealias|struct|class|enum|protocol|let|var|func)?\s*([A-Za-z0-9_]+)", re.M)
+# Access-level imports such as `public import AppKit` count too.
+SWIFT_IMPORT_RE = re.compile(r"^\s*(?:@\w+(?:\([^)\n]*\))?\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?import\s+(?:typealias|struct|class|enum|protocol|let|var|func)?\s*([A-Za-z0-9_]+)", re.M)
+# macOS targets next to the Preview root that never show UI, so they have no allowlist.
+NON_UI_TARGETS = ("KnotNativeApple", "KnotNativeHost")
 FENCED_JSON_RE = re.compile(r"```json\s*\n(.*?)\n```", re.S)
 
 
@@ -142,6 +145,12 @@ def check_boundaries(root, policy):
             for mod in SWIFT_IMPORT_RE.findall(p.read_text(encoding="utf-8")):
                 if mod in non_ui_forbidden:
                     errors.append(f"{rel}: forbidden UI import '{mod}' in non-UI Preview file")
+    for target in NON_UI_TARGETS:
+        for p in sorted((prev_dir.parent / target).rglob("*.swift")):
+            rel = p.relative_to(root).as_posix()
+            for mod in SWIFT_IMPORT_RE.findall(p.read_text(encoding="utf-8")):
+                if mod in non_ui_forbidden:
+                    errors.append(f"{rel}: forbidden UI import '{mod}' in {target}")
     # 3. Windows C# 3-ring isolation (core_host vs frozen os_shell_adapters vs ui)
     win_dir = root / b["windowsRoot"]
     win_allowed = set(b["windowsUiAllowlist"]) | set(b["windowsOsShellAdapterAllowlist"])

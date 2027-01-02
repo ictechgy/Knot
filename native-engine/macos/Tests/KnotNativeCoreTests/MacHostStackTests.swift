@@ -2,10 +2,12 @@
 import CoreVideo
 import CryptoKit
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 import Network
 import Security
 import Testing
+@testable import KnotNativeHost
 @testable import KnotNativePreview
 
 // The shipping viewer clients talk to the real host servers over loopback. Every

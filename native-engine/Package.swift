@@ -15,11 +15,12 @@ let package = Package(
         .target(name: "KnotNativeCore", dependencies: ["CKnotPairing"], path: "macos/Sources/KnotNativeCore", linkerSettings: [
             .unsafeFlags([pairing + "/libKnotNativePairing.a", pairing + "/libcrypto.a"]), .linkedLibrary("c++")
         ]),
-        .executableTarget(name: "KnotNativePreview", dependencies: ["KnotNativeCore"], path: "macos/Sources/KnotNativePreview"),
+        .target(name: "KnotNativeApple", dependencies: ["KnotNativeCore"], path: "macos/Sources/KnotNativeApple"),
+        .target(name: "KnotNativeHost", dependencies: ["KnotNativeCore", "KnotNativeApple"], path: "macos/Sources/KnotNativeHost"),
         // Everything but the UIKit files, which only the iOS SDK can compile.
         .target(name: "KnotNativeIOS", dependencies: ["KnotNativeCore"], path: "ios/Sources/KnotNativeIOS",
                 exclude: ["IOSConnectSheet.swift", "IOSTouchCanvas.swift", "IOSViewerApp.swift"]),
-        .testTarget(name: "KnotNativeIOSTests", dependencies: ["KnotNativeCore", "KnotNativeIOS", "KnotNativePreview"],
+        .testTarget(name: "KnotNativeIOSTests", dependencies: ["KnotNativeCore", "KnotNativeApple", "KnotNativeHost", "KnotNativeIOS"],
                     path: "ios/Tests/KnotNativeIOSTests")
     ],
     swiftLanguageModes: [.v6]

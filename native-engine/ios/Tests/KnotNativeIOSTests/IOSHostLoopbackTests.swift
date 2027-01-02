@@ -5,7 +5,7 @@ import KnotNativeCore
 import Security
 import Testing
 @testable import KnotNativeIOS
-@testable import KnotNativePreview
+@testable import KnotNativeHost
 
 private func isPress(_ action: HostInputEffect.Action) -> Bool { if case .button(.left, down: true, _, _) = action { true } else { false } }
 private func isLift(_ action: HostInputEffect.Action) -> Bool { if case .button(.left, down: false, _, _) = action { true } else { false } }

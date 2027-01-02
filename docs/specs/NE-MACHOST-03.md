@@ -7,14 +7,14 @@
   "owner": "mac-host",
   "status": "active",
   "scope": [
-    "native-engine/macos/Sources/KnotNativePreview/MacHostIdentity.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostExchange.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostEnrollmentServer.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostDiscoveryResponder.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostTrustedServer.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostTrustedDevices.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostStack.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostModel.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostIdentity.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostExchange.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostEnrollmentServer.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostDiscoveryResponder.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostTrustedServer.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostTrustedDevices.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostStack.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostModel.swift",
     "native-engine/macos/Sources/KnotNativePreview/App.swift"
   ],
   "invariants": [

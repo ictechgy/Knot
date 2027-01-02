@@ -18,8 +18,13 @@ let package = Package(
                           pairingLibraryDirectory + "/libcrypto.a"], .when(platforms: [.macOS])),
             .linkedLibrary("c++", .when(platforms: [.macOS]))
         ]),
-        .executableTarget(name: "KnotNativePreview", dependencies: ["KnotNativeCore"]),
-        .testTarget(name: "KnotNativeCoreTests", dependencies: ["KnotNativeCore", "KnotNativePreview"])
+        // Security and Network pieces that the viewer and the host both need; no AppKit or SwiftUI.
+        .target(name: "KnotNativeApple", dependencies: ["KnotNativeCore"]),
+        // Sharing this Mac. It is built before the viewer, so it cannot use any of it.
+        .target(name: "KnotNativeHost", dependencies: ["KnotNativeCore", "KnotNativeApple"]),
+        .executableTarget(name: "KnotNativePreview", dependencies: ["KnotNativeCore", "KnotNativeApple", "KnotNativeHost"]),
+        .testTarget(name: "KnotNativeCoreTests",
+                    dependencies: ["KnotNativeCore", "KnotNativeApple", "KnotNativeHost", "KnotNativePreview"])
     ],
     swiftLanguageModes: [.v6]
 )

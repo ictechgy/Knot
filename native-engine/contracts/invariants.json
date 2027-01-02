@@ -511,7 +511,7 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostServer.swift",
+          "file": "native-engine/macos/Sources/KnotNativeHost/MacHostServer.swift",
           "pattern": "static\\s+let\\s+defaultMediaPort\\s*:\\s*UInt16\\s*=\\s*([0-9_]+)"
         }
       },
@@ -526,7 +526,7 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostServer.swift",
+          "file": "native-engine/macos/Sources/KnotNativeHost/MacHostServer.swift",
           "pattern": "static\\s+let\\s+helloDeadlineSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
         }
       },
@@ -541,7 +541,7 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostTrustedServer.swift",
+          "file": "native-engine/macos/Sources/KnotNativeHost/MacHostTrustedServer.swift",
           "pattern": "static\\s+let\\s+defaultPort\\s*:\\s*UInt16\\s*=\\s*([0-9_]+)"
         }
       },
@@ -556,7 +556,7 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostTrustedDevices.swift",
+          "file": "native-engine/macos/Sources/KnotNativeHost/MacHostTrustedDevices.swift",
           "pattern": "static\\s+let\\s+maximumDevices\\s*=\\s*([0-9_]+)"
         }
       },
@@ -571,7 +571,7 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostEnrollmentServer.swift",
+          "file": "native-engine/macos/Sources/KnotNativeHost/MacHostEnrollmentServer.swift",
           "pattern": "static\\s+let\\s+lifetimeSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
         }
       },
@@ -586,7 +586,7 @@
       "platforms": ["macos"],
       "bindings": {
         "macos": {
-          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostEnrollmentServer.swift",
+          "file": "native-engine/macos/Sources/KnotNativeHost/MacHostEnrollmentServer.swift",
           "pattern": "static\\s+let\\s+maximumAttempts\\s*=\\s*([0-9_]+)"
         }
       },

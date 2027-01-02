@@ -10,9 +10,9 @@
     "native-engine/macos/Sources/KnotNativeCore/HostProtocol.swift",
     "native-engine/macos/Sources/KnotNativeCore/HostInputState.swift",
     "native-engine/macos/Sources/KnotNativeCore/HostSessionStateMachine.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostPowerMonitor.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostMediaEncoder.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostInputSink.swift"
+    "native-engine/macos/Sources/KnotNativeHost/MacHostPowerMonitor.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostMediaEncoder.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostInputSink.swift"
   ],
   "invariants": [
     "MAC-HOST-APPROVAL-TIMEOUT",

@@ -8,7 +8,7 @@ import Security
 import Testing
 import VideoToolbox
 @testable import KnotNativeIOS
-@testable import KnotNativePreview
+@testable import KnotNativeHost
 
 // The shipping iOS viewer and the shipping Mac host in one process, over real UDP, TCP,
 // SPAKE2, TLS and H.264 on loopback. Only the edges of the machine are stand-ins: the

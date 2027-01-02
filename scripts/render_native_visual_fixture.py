@@ -81,10 +81,15 @@ def main():
         fresh = Path(temporary)
         common = ["-swift-version", "6", "-target", "arm64-apple-macosx26.0", "-sdk", sdk, "-I", module,
                   "-O", "-module-cache-path", fresh / "module-cache"]
-        core = sorted((ROOT / "native-engine/macos/Sources/KnotNativeCore").glob("*.swift"))
-        run("compile-visual-core", ["/usr/bin/swiftc", "-parse-as-library", "-emit-library", "-static", "-emit-module",
-            "-module-name", "KnotNativeCore", *common, *core, "-emit-module-path", fresh / "KnotNativeCore.swiftmodule",
-            "-o", fresh / "libKnotNativeCore.a"])
+        modules = []
+        # In dependency order, as in Package.swift.
+        for name in ["KnotNativeCore", "KnotNativeApple", "KnotNativeHost"]:
+            library = fresh / ("lib" + name + ".a")
+            run("compile-visual-" + name.removeprefix("KnotNative").lower(), ["/usr/bin/swiftc", "-parse-as-library",
+                "-emit-library", "-static", "-emit-module", "-module-name", name, *common, "-I", fresh,
+                *sorted((ROOT / "native-engine/macos/Sources" / name).glob("*.swift")),
+                "-emit-module-path", fresh / (name + ".swiftmodule"), "-o", library])
+            modules.insert(0, library)
         bundle = fresh / "KnotNativeVisualFixture.app"
         executable = bundle / "Contents/MacOS/KnotNativeVisualFixture"
         executable.parent.mkdir(parents=True)
@@ -98,7 +103,7 @@ def main():
             "LSMinimumSystemVersion": "26.0", "LSUIElement": True, "NSHighResolutionCapable": True}))
         ui = [p for p in sorted((ROOT / "native-engine/macos/Sources/KnotNativePreview").glob("*.swift")) if p.name != "App.swift"]
         run("compile-visual-ui", ["/usr/bin/swiftc", "-parse-as-library", "-module-name", "KnotNativeVisualFixture",
-            *common, "-I", fresh, fresh / "libKnotNativeCore.a", *libraries, "-lc++", *ui, fixture, "-o", executable])
+            *common, "-I", fresh, *modules, *libraries, "-lc++", *ui, fixture, "-o", executable])
         probe = json.loads(run("reject-media-adapter-probe", [executable, "--probe-media-adapter-rejection"],
                                timeout=30, expected_exit=3))
         if (probe.get("schema") != 1 or probe.get("status") != "rejected" or probe.get("probe") != "media-adapter" or

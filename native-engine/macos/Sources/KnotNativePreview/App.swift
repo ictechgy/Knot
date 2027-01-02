@@ -2,6 +2,7 @@
 import SwiftUI
 import AppKit
 import Combine
+import KnotNativeHost
 
 #if !arch(arm64)
 #error("Knot Native Preview requires Apple Silicon.")

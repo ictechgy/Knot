@@ -7,6 +7,7 @@ import Synchronization
 import Testing
 import VideoToolbox
 @testable import KnotNativeCore
+@testable import KnotNativeHost
 @testable import KnotNativePreview
 
 // Fresh bytes only. Nothing here reads a real session, desktop, key or token.

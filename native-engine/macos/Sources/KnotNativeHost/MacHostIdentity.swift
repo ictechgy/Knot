@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import CryptoKit
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 import Security
 
@@ -55,7 +56,7 @@ struct MacHostIdentity: @unchecked Sendable {
         guard let certificate = SecCertificateCreateWithData(nil, certificateBytes as CFData),
               SecTrustCreateWithCertificates(certificate, SecPolicyCreateBasicX509(), &trust) == errSecSuccess,
               let trust else { return false }
-        return TLSChannel.evaluate(trust, expectedPin: certificateSHA256)
+        return PinnedTLSEvaluator.evaluate(trust, expectedPin: certificateSHA256)
     }
 
     private struct Stored: Codable { let version: Int, key: Data, certificate: Data, expiresAt: Date }

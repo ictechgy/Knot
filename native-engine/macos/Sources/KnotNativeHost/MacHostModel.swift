@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Combine
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 
 /// What the "이 Mac 공유" window shows and does. It owns no socket or Keychain
 /// item itself, and constructing it does nothing at all: every OS call waits for
 /// `startSharing`.
 @MainActor
-final class MacHostModel: ObservableObject {
-    enum Phase: Equatable {
+public final class MacHostModel: ObservableObject {
+    public enum Phase: Equatable {
         case idle, starting
         /// Sharing, with nobody connected.
         case waiting
@@ -17,20 +18,20 @@ final class MacHostModel: ObservableObject {
         case preparing, streaming
         case failed(Failure)
     }
-    enum Failure: Equatable { case permissions(MacHostPermissions), network, keychain, certificate, start, stopped }
+    public enum Failure: Equatable { case permissions(MacHostPermissions), network, keychain, certificate, start, stopped }
 
-    @Published private(set) var phase = Phase.idle
+    @Published public private(set) var phase = Phase.idle
     /// Eight digits while a new viewer can enroll.
-    @Published private(set) var pairingCode: String?
-    @Published private(set) var approvalRequest: MacHostServer.ApprovalRequest?
+    @Published public private(set) var pairingCode: String?
+    @Published public private(set) var approvalRequest: MacHostServer.ApprovalRequest?
     /// The viewer on screen, under the name it gave itself.
-    @Published private(set) var viewerName: String?
-    @Published private(set) var registeredCount = 0
-    @Published private(set) var addresses: [String] = []
-    @Published private(set) var fingerprint: String?
-    @Published private(set) var isScreenLocked = false
+    @Published public private(set) var viewerName: String?
+    @Published public private(set) var registeredCount = 0
+    @Published public private(set) var addresses: [String] = []
+    @Published public private(set) var fingerprint: String?
+    @Published public private(set) var isScreenLocked = false
     /// One sentence about the last thing that went wrong, if sharing goes on.
-    @Published private(set) var notice: String?
+    @Published public private(set) var notice: String?
 
     private let environment: MacHostEnvironment
     private var sharing: (any MacHostSharing)?
@@ -41,20 +42,21 @@ final class MacHostModel: ObservableObject {
     /// A registered viewer that was let in but may never turn up.
     private var expectedName: String?
 
-    init(environment: MacHostEnvironment = .live) { self.environment = environment }
+    public convenience init() { self.init(environment: .live) }
+    init(environment: MacHostEnvironment) { self.environment = environment }
     deinit { events?.cancel(); numberTask?.cancel(); sharing?.stop() }
 
-    var isSharing: Bool {
+    public var isSharing: Bool {
         switch phase {
         case .idle, .failed: false
         case .starting, .waiting, .approval, .preparing, .streaming: true
         }
     }
-    var canMakeNumber: Bool { phase == .waiting && pairingCode == nil && numberTask == nil }
+    public var canMakeNumber: Bool { phase == .waiting && pairingCode == nil && numberTask == nil }
 
     /// Returns the work, so a caller can wait for it.
     @discardableResult
-    func startSharing() -> Task<Void, Never>? {
+    public func startSharing() -> Task<Void, Never>? {
         guard !isSharing else { return nil }
         reset(to: .starting)
         let permissions = environment.permissions()
@@ -88,11 +90,11 @@ final class MacHostModel: ObservableObject {
     }
 
     /// No viewer can see or touch this Mac once this returns.
-    func stopSharing() { reset(to: .idle) }
+    public func stopSharing() { reset(to: .idle) }
 
     /// Shows a fresh number for one more viewer.
     @discardableResult
-    func makeNumber() -> Task<Void, Never>? {
+    public func makeNumber() -> Task<Void, Never>? {
         guard canMakeNumber, let sharing else { return nil }
         let current = run
         let task = Task { [weak self] in
@@ -106,10 +108,10 @@ final class MacHostModel: ObservableObject {
         return task
     }
 
-    func approve() { respond(allow: true) }
-    func decline() { respond(allow: false) }
+    public func approve() { respond(allow: true) }
+    public func decline() { respond(allow: false) }
 
-    func setScreenLocked(_ locked: Bool) {
+    public func setScreenLocked(_ locked: Bool) {
         isScreenLocked = locked
         sharing?.setScreenLocked(locked)
     }

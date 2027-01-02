@@ -3,11 +3,13 @@ import CoreGraphics
 import CoreVideo
 import CryptoKit
 import Foundation
+import KnotNativeApple
 import KnotNativeCore
 import Network
 import Security
 import Testing
 import VideoToolbox
+@testable import KnotNativeHost
 @testable import KnotNativePreview
 
 // The shipping viewer talks to the real server over real loopback TLS. Capture,

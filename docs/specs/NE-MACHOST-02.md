@@ -7,10 +7,10 @@
   "owner": "mac-host",
   "status": "active",
   "scope": [
-    "native-engine/macos/Sources/KnotNativePreview/MacHostServer.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostConnection.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostScreenCapture.swift",
-    "native-engine/macos/Sources/KnotNativePreview/MacHostInputSink.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostServer.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostConnection.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostScreenCapture.swift",
+    "native-engine/macos/Sources/KnotNativeHost/MacHostInputSink.swift",
     "native-engine/macos/Sources/KnotNativeCore/HostInputState.swift",
     "native-engine/macos/Sources/KnotNativeCore/HostProtocol.swift"
   ],

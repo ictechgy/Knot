@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import KnotNativeHost
 
 /// Keep the originating center with its tokens: workspace notifications do not
 /// use NotificationCenter.default. Removal is safe from deinit's thread.
