@@ -182,7 +182,7 @@ class NativeRebuildTests(unittest.TestCase):
                      *["native-engine/windows/media/" + name for name in
                        ["media.cpp", "capture.cpp", "encoder.cpp", "h264.cpp", "synthetic_codec_test.cpp",
                         "h264_parser_test.cpp", "media_pacing_test.cpp", "media_activation_test.cpp", "media_limits.h",
-                        "media_wait.h", "media_wait_test.cpp", "audio.cpp", "audio_convert.h", "kn_audio.h", "audio_convert_test.cpp"]]]:
+                        "media_wait.h", "media_wait_test.cpp", "decoder.cpp", "kn_decoder.h", "audio.cpp", "audio_convert.h", "kn_audio.h", "audio_convert_test.cpp"]]]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("build/\n" if name == ".gitignore" else "Fresh inert fixture\n")

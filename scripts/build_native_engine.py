@@ -258,6 +258,7 @@ class Builder:
         media = ROOT / "native-engine/windows/media"
         self.input(media / "media_limits.h")
         self.input(media / "media_wait.h")
+        self.input(media / "kn_decoder.h")
         crypto_products = self.pairing_crypto() if not self.media_only else []
         libs = ["d3d11.lib", "dxgi.lib", "mfplat.lib", "mf.lib", "mfuuid.lib", "ole32.lib",
                 "oleaut32.lib", "uuid.lib", "user32.lib", "strmiids.lib"]
@@ -288,7 +289,7 @@ class Builder:
         self.run("native-wait-checks", [wait_checks, "--json", wait_record], timeout=60)
         validate_wait_measurement(json.loads(wait_record.read_text()))
         cpp_record = self.record_cpp_checks()
-        cpp = [media / n for n in ["media.cpp", "capture.cpp", "encoder.cpp", "h264.cpp", "audio.cpp"]]
+        cpp = [media / n for n in ["media.cpp", "capture.cpp", "encoder.cpp", "h264.cpp", "audio.cpp", "decoder.cpp"]]
         self.msvc("compile-native-media", [*common, "/LD", "/DKN_MEDIA_EXPORTS", *map(self.input, cpp),
                   "/Fe:" + str(self.output / "KnotNativeMedia.dll"), "/link", *libs])
         self.msvc("compile-native-codec-checks", [*common, *map(self.input, [media / "synthetic_codec_test.cpp",

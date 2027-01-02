@@ -593,6 +593,51 @@
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/MacHostStackTests.swift"
       ]
+    },
+    {
+      "id": "WIN-VIEWER-SILENCE-BUDGET",
+      "value": 10,
+      "kind": "int",
+      "platforms": ["windows"],
+      "bindings": {
+        "windows": {
+          "file": "native-engine/windows/ViewerClient.cs",
+          "pattern": "const\\s+int\\s+SilenceBudgetSeconds\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/windows/tests/ViewerClientChecks.cs"
+      ]
+    },
+    {
+      "id": "WIN-VIEWER-APPROVAL-TIMEOUT",
+      "value": 125,
+      "kind": "int",
+      "platforms": ["windows"],
+      "bindings": {
+        "windows": {
+          "file": "native-engine/windows/ViewerClient.cs",
+          "pattern": "const\\s+int\\s+ApprovalTimeoutSeconds\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/windows/tests/ViewerClientChecks.cs"
+      ]
+    },
+    {
+      "id": "WIN-VIEWER-MAX-ADDRESSES",
+      "value": 4,
+      "kind": "int",
+      "platforms": ["windows"],
+      "bindings": {
+        "windows": {
+          "file": "native-engine/windows/ViewerProtocol.cs",
+          "pattern": "const\\s+int\\s+MaximumAddresses\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/windows/tests/ViewerClientChecks.cs"
+      ]
     }
   ]
 }
