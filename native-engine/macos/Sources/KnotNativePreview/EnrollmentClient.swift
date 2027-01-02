@@ -24,13 +24,13 @@ final class EnrollmentTCPSocket: EnrollmentSocket, @unchecked Sendable {
     private let queue = DispatchQueue(label: "KnotNativePreview.enrollment")
     private let lifetime = ChannelLifetime()
     private let deadline = ContinuousClock.now + .seconds(10)
-    init(candidate: EnrollmentCandidate) throws {
+    init(candidate: EnrollmentCandidate, endpoint: NWEndpoint? = nil) throws {
         guard Invitation.isPrivateIPv4(candidate.address), let port = NWEndpoint.Port(rawValue: candidate.port) else {
             throw EnrollmentFailure.invalidTarget
         }
         let parameters = NWParameters.tcp
         parameters.includePeerToPeer = false
-        connection = NWConnection(host: NWEndpoint.Host(candidate.address), port: port, using: parameters)
+        connection = NWConnection(to: endpoint ?? .hostPort(host: NWEndpoint.Host(candidate.address), port: port), using: parameters)
     }
     private func secondsRemaining() throws -> Double {
         let remaining = deadline - .now

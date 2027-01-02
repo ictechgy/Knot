@@ -16,6 +16,8 @@ private final class NativePowerNotifications: @unchecked Sendable {
 final class NativePowerMonitor: ObservableObject {
     private var notifications: NativePowerNotifications?
     private weak var model: SessionModel?
+    private var lockNotifications: NativePowerNotifications?
+    private weak var host: MacHostModel?
 
     // No default workspace access here: production binds at actual app startup,
     // and tests inject a fresh, isolated center without live power events.
@@ -30,5 +32,17 @@ final class NativePowerMonitor: ObservableObject {
                 MainActor.assumeIsolated { model?.systemDidWake() }
             }
         ])
+    }
+
+    /// Same rule for the lock screen: production passes the distributed center
+    /// once the sharing window exists, and tests pass an isolated one.
+    func bind(host: MacHostModel, lockCenter: NotificationCenter) {
+        guard self.host !== host || lockNotifications?.center !== lockCenter else { return }
+        lockNotifications = nil; self.host = host
+        lockNotifications = NativePowerNotifications(center: lockCenter, tokens: [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)].map { name, locked in
+            lockCenter.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak host] _ in
+                MainActor.assumeIsolated { host?.setScreenLocked(locked) }
+            }
+        })
     }
 }

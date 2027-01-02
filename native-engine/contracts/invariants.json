@@ -533,6 +533,66 @@
       "testRefs": [
         "native-engine/macos/Tests/KnotNativeCoreTests/MacHostServerTests.swift"
       ]
+    },
+    {
+      "id": "MAC-HOST-TRUST-PORT",
+      "value": 48635,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostTrustedServer.swift",
+          "pattern": "static\\s+let\\s+defaultPort\\s*:\\s*UInt16\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MacHostStackTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-HOST-MAX-DEVICES",
+      "value": 16,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostTrustedDevices.swift",
+          "pattern": "static\\s+let\\s+maximumDevices\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MacHostStackTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-HOST-NUMBER-TTL",
+      "value": 120,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostEnrollmentServer.swift",
+          "pattern": "static\\s+let\\s+lifetimeSeconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MacHostStackTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-HOST-NUMBER-ATTEMPTS",
+      "value": 5,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativePreview/MacHostEnrollmentServer.swift",
+          "pattern": "static\\s+let\\s+maximumAttempts\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MacHostStackTests.swift"
+      ]
     }
   ]
 }

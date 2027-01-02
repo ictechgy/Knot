@@ -113,7 +113,7 @@ protocol NativeDeviceKeychainAccess {
     func setInteractionAllowed(_ allowed: Bool) -> OSStatus
 }
 
-private struct SystemNativeDeviceKeychainAccess: NativeDeviceKeychainAccess {
+struct SystemNativeDeviceKeychainAccess: NativeDeviceKeychainAccess {
     func copyMatching(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
         var result: CFTypeRef?
         return (SecItemCopyMatching(query as CFDictionary, &result), result)
@@ -146,7 +146,8 @@ struct NativeDeviceKeychainStore {
          kSecAttrService as String: Self.service, kSecAttrAccount as String: "devices",
          kSecUseDataProtectionKeychain as String: false]
     }
-    private func scopedAccess<T>(allowUserInteraction: Bool, _ action: () throws -> T) throws -> T {
+    /// Also serializes the host's own namespace: the interaction policy is process-wide.
+    func scopedAccess<T>(allowUserInteraction: Bool, _ action: () throws -> T) throws -> T {
         if allowUserInteraction {
             Self.accessLock.lock()
         } else if !Self.accessLock.try() {
@@ -278,11 +279,11 @@ final class NativeTrustedClient: NativeTrustedConnecting, @unchecked Sendable {
     private let channel: TLSChannel
     private let device: SavedNativeDevice
     private let name: String
-    init(device: SavedNativeDevice, viewerName: String) throws {
+    init(device: SavedNativeDevice, viewerName: String, channel: TLSChannel? = nil) throws {
         self.device = try device.validated()
         guard Invitation.validViewerLabel(viewerName) else { throw NativeFailure.malformed }
         name = viewerName
-        channel = TLSChannel(endpoint: .hostPort(host: NWEndpoint.Host(device.address), port: 48635), pin: device.certificateSHA256)
+        self.channel = channel ?? TLSChannel(endpoint: .hostPort(host: NWEndpoint.Host(device.address), port: 48635), pin: device.certificateSHA256)
     }
     private static func random() throws -> Data {
         var bytes = Data(count: 32)
