@@ -668,6 +668,51 @@
       "testRefs": [
         "native-engine/windows/tests/ViewerSessionChecks.cs"
       ]
+    },
+    {
+      "id": "MOBILE-DOUBLE-TAP-MS",
+      "value": 250,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/MobileInputTranslator.swift",
+          "pattern": "static\\s+let\\s+doubleTapMilliseconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift"
+      ]
+    },
+    {
+      "id": "MOBILE-LONG-PRESS-MS",
+      "value": 500,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/MobileInputTranslator.swift",
+          "pattern": "static\\s+let\\s+longPressMilliseconds\\s*:\\s*Int64\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift"
+      ]
+    },
+    {
+      "id": "MOBILE-TRACKPAD-MAX-SENSITIVITY",
+      "value": 4,
+      "kind": "int",
+      "platforms": ["macos"],
+      "bindings": {
+        "macos": {
+          "file": "native-engine/macos/Sources/KnotNativeCore/MobileInputTranslator.swift",
+          "pattern": "static\\s+let\\s+maximumSensitivity\\s*:\\s*Double\\s*=\\s*([0-9_]+)"
+        }
+      },
+      "testRefs": [
+        "native-engine/macos/Tests/KnotNativeCoreTests/MobileCoreTests.swift"
+      ]
     }
   ]
 }
